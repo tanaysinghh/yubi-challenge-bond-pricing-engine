@@ -19,6 +19,7 @@ public final class CashFlowScheduleGenerator {
         List<LocalDate> boundaries = accrualBoundaries(bond, cycle);
         BigDecimal annualCoupon = Precision.multiply(bond.faceValue(), bond.couponRate());
         int lastPeriod = boundaries.size() - 1;
+        LocalDate redemptionDate = bond.redemptionDate();
 
         List<CashFlow> cashFlows = new ArrayList<>(lastPeriod);
         for (int period = 1; period <= lastPeriod; period++) {
@@ -26,8 +27,8 @@ public final class CashFlowScheduleGenerator {
             LocalDate end = boundaries.get(period);
             BigDecimal yearFraction = bond.dayCount().yearFraction(AccrualPeriod.of(start, end, cycle));
             LocalDate paymentDate = period == lastPeriod
-                    ? bond.redemptionDate()
-                    : bond.couponBusinessDayConvention().adjust(end, bond.calendar());
+                    ? redemptionDate
+                    : earlier(bond.couponBusinessDayConvention().adjust(end, bond.calendar()), redemptionDate);
             cashFlows.add(new CashFlow(
                     period,
                     start,
@@ -46,6 +47,10 @@ public final class CashFlowScheduleGenerator {
                 ? backwardFromMaturity(bond, cycle)
                 : forwardFromIssue(bond, cycle);
         return bond.accrueToAdjustedMaturity() ? endOnRedemptionDate(dates, bond.redemptionDate()) : dates;
+    }
+
+    private static LocalDate earlier(LocalDate first, LocalDate second) {
+        return first.isBefore(second) ? first : second;
     }
 
     private static List<LocalDate> endOnRedemptionDate(List<LocalDate> dates, LocalDate redemptionDate) {

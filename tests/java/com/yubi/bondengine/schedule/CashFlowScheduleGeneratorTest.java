@@ -256,6 +256,24 @@ class CashFlowScheduleGeneratorTest {
     }
 
     @Test
+    void noCouponIsPaidAfterTheRedemptionDate() {
+        Bond bond = semiAnnualFivePercent()
+                .frequency(Frequency.MONTHLY)
+                .issueDate(LocalDate.of(2000, 1, 3))
+                .maturityDate(LocalDate.of(2000, 6, 4))
+                .stubConvention(StubConvention.SHORT_LAST)
+                .couponBusinessDayConvention(BusinessDayConvention.FOLLOWING)
+                .maturityBusinessDayConvention(BusinessDayConvention.UNADJUSTED)
+                .build();
+
+        List<CashFlow> flows = generator.generate(bond);
+
+        assertThat(flows.get(flows.size() - 2).accrualEndDate()).isEqualTo(LocalDate.of(2000, 6, 3));
+        assertThat(flows.get(flows.size() - 2).paymentDate()).isEqualTo(LocalDate.of(2000, 6, 4));
+        assertThat(flows.getLast().paymentDate()).isEqualTo(LocalDate.of(2000, 6, 4));
+    }
+
+    @Test
     void unadjustedConventionPaysOnHolidays() {
         Bond bond = semiAnnualFivePercent()
                 .issueDate(LocalDate.of(2024, 11, 30))

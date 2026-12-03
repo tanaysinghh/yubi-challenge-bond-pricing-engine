@@ -165,15 +165,16 @@ class ScheduleProperties {
     void everyAdjustedPaymentDateIsABusinessDay(@ForAll("bonds") Bond bond) {
         List<CashFlow> flows = generator.generate(bond);
 
-        for (CashFlow flow : flows.subList(0, flows.size() - 1)) {
-            assertThat(flow.paymentDate())
-                    .isEqualTo(bond.couponBusinessDayConvention().adjust(flow.accrualEndDate(), bond.calendar()));
-            if (bond.couponBusinessDayConvention() != BusinessDayConvention.UNADJUSTED) {
-                assertThat(bond.calendar().isBusinessDay(flow.paymentDate())).isTrue();
-            }
-        }
         LocalDate redemption = flows.getLast().paymentDate();
         assertThat(redemption).isEqualTo(bond.maturityBusinessDayConvention().adjust(bond.maturityDate(), bond.calendar()));
+        for (CashFlow flow : flows.subList(0, flows.size() - 1)) {
+            LocalDate adjusted = bond.couponBusinessDayConvention().adjust(flow.accrualEndDate(), bond.calendar());
+            assertThat(flow.paymentDate()).isEqualTo(adjusted.isBefore(redemption) ? adjusted : redemption);
+            if (bond.couponBusinessDayConvention() != BusinessDayConvention.UNADJUSTED) {
+                assertThat(bond.calendar().isBusinessDay(flow.paymentDate())
+                        || flow.paymentDate().equals(redemption)).isTrue();
+            }
+        }
         if (bond.maturityBusinessDayConvention() != BusinessDayConvention.UNADJUSTED) {
             assertThat(bond.calendar().isBusinessDay(redemption)).isTrue();
         }
