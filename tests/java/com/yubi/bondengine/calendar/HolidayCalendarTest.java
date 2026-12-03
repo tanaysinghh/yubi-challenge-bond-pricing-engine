@@ -48,8 +48,8 @@ class HolidayCalendarTest {
         HolidayListCalendar calendar = (HolidayListCalendar) nse;
 
         assertThat(calendar.name()).isEqualTo("NSE");
-        assertThat(calendar.holidays()).hasSize(46);
-        assertThat(calendar.holidays().first()).isEqualTo(LocalDate.of(2024, 1, 22));
+        assertThat(calendar.holidays()).hasSize(29);
+        assertThat(calendar.holidays().first()).isEqualTo(LocalDate.of(2025, 2, 26));
         assertThat(calendar.holidays().last()).isEqualTo(LocalDate.of(2026, 12, 25));
         assertThat(calendar.holidays()).allSatisfy(date -> assertThat(date.getDayOfWeek().getValue()).isLessThan(6));
     }
