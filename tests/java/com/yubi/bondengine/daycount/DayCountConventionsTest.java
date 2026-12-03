@@ -28,7 +28,8 @@ class DayCountConventionsTest {
             "30E/360, 30E/360", "30/360 European, 30E/360", "Eurobond Basis, 30E/360",
             "ACT/360, ACT/360", "actual/360, ACT/360",
             "ACT/365F, ACT/365F", "ACT/365 Fixed, ACT/365F", "act/365_fixed, ACT/365F",
-            "ACT/ACT ICMA, ACT/ACT ICMA", "act/act isma, ACT/ACT ICMA", "Actual/Actual ICMA, ACT/ACT ICMA"
+            "ACT/ACT ICMA, ACT/ACT ICMA", "act/act isma, ACT/ACT ICMA", "Actual/Actual ICMA, ACT/ACT ICMA",
+            "ACT/ACT SEBI, ACT/ACT SEBI", "act/act india, ACT/ACT SEBI"
     })
     void resolvesNamesAndAliases(String alias, String canonicalName) {
         assertThat(DayCountConventions.byName(alias).name()).isEqualTo(canonicalName);

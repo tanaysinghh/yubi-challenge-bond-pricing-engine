@@ -12,9 +12,10 @@ public final class DayCountConventions {
     public static final DayCountConvention ACT_360 = new Actual360();
     public static final DayCountConvention ACT_365_FIXED = new Actual365Fixed();
     public static final DayCountConvention ACT_ACT_ICMA = new ActualActualIcma();
+    public static final DayCountConvention ACT_ACT_SEBI = new ActualActualSebi();
 
     private static final List<DayCountConvention> ALL =
-            List.of(THIRTY_360_US, THIRTY_360_EUROPEAN, ACT_360, ACT_365_FIXED, ACT_ACT_ICMA);
+            List.of(THIRTY_360_US, THIRTY_360_EUROPEAN, ACT_360, ACT_365_FIXED, ACT_ACT_ICMA, ACT_ACT_SEBI);
 
     private static final Map<String, DayCountConvention> BY_NAME = buildIndex();
 
@@ -41,6 +42,7 @@ public final class DayCountConventions {
         register(index, ACT_360, "ACT/360", "ACTUAL/360");
         register(index, ACT_365_FIXED, "ACT/365F", "ACT/365 FIXED", "ACTUAL/365 FIXED");
         register(index, ACT_ACT_ICMA, "ACT/ACT ICMA", "ACT/ACT ISMA", "ACTUAL/ACTUAL ICMA");
+        register(index, ACT_ACT_SEBI, "ACT/ACT SEBI", "ACTUAL/ACTUAL SEBI", "ACT/ACT INDIA");
         return Map.copyOf(index);
     }
 

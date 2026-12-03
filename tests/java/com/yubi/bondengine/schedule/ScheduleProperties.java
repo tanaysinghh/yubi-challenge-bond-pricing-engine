@@ -34,6 +34,7 @@ class ScheduleProperties {
 
     private static final Map<DayCountConvention, Double> TENOR_DRIFT_DAYS_PER_YEAR = Map.of(
             DayCountConventions.ACT_ACT_ICMA, 0.0,
+            DayCountConventions.ACT_ACT_SEBI, 1.0,
             DayCountConventions.THIRTY_360_EUROPEAN, 0.0,
             DayCountConventions.THIRTY_360_US, 3.0,
             DayCountConventions.ACT_365_FIXED, 0.25,

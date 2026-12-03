@@ -1,5 +1,8 @@
 package com.yubi.bondengine.time;
 
+import com.yubi.bondengine.numeric.Precision;
+
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.Objects;
@@ -31,6 +34,28 @@ public record CouponCycle(LocalDate anchor, Frequency frequency, boolean endOfMo
             index++;
         }
         return index;
+    }
+
+    public BigDecimal couponPeriodsBetween(LocalDate start, LocalDate end) {
+        Objects.requireNonNull(start, "start");
+        Objects.requireNonNull(end, "end");
+        if (end.isBefore(start)) {
+            throw new IllegalArgumentException("End " + end + " is before start " + start);
+        }
+        BigDecimal periods = BigDecimal.ZERO;
+        int index = periodIndexOnOrBefore(start);
+        LocalDate notionalStart = dateAt(index);
+        while (notionalStart.isBefore(end)) {
+            LocalDate notionalEnd = dateAt(index + 1);
+            LocalDate overlapStart = notionalStart.isAfter(start) ? notionalStart : start;
+            LocalDate overlapEnd = notionalEnd.isBefore(end) ? notionalEnd : end;
+            periods = Precision.add(periods, Precision.ratio(
+                    ChronoUnit.DAYS.between(overlapStart, overlapEnd),
+                    ChronoUnit.DAYS.between(notionalStart, notionalEnd)));
+            index++;
+            notionalStart = notionalEnd;
+        }
+        return periods;
     }
 
     public boolean isRegularPeriod(LocalDate start, LocalDate end) {
