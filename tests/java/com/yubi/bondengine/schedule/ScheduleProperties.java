@@ -42,9 +42,19 @@ class ScheduleProperties {
 
     private final CashFlowScheduleGenerator generator = new CashFlowScheduleGenerator();
 
-    private record Terms(Frequency frequency, boolean endOfMonth, BusinessDayConvention businessDayConvention,
+    private record Adjustments(BusinessDayConvention coupon, BusinessDayConvention maturity,
+                               boolean accrueToAdjustedMaturity) {
+    }
+
+    private record Terms(Frequency frequency, boolean endOfMonth, Adjustments adjustments,
                          HolidayCalendar calendar, DayCountConvention dayCount, BigDecimal faceValue,
                          BigDecimal couponRate) {
+
+        Terms withoutRedemptionAdjustment() {
+            return new Terms(frequency, endOfMonth,
+                    new Adjustments(adjustments.coupon(), adjustments.coupon(), false),
+                    calendar, dayCount, faceValue, couponRate);
+        }
     }
 
     private record RegularBond(Bond bond, int periods) {
@@ -59,11 +69,21 @@ class ScheduleProperties {
         return Combinators.combine(
                 Arbitraries.of(Frequency.class),
                 Arbitraries.of(true, false),
-                Arbitraries.of(BusinessDayConvention.class),
+                adjustments(),
                 Arbitraries.of(HolidayCalendars.WEEKENDS, HolidayCalendars.nse()),
                 Arbitraries.of(DayCountConventions.all()),
                 faceValues,
                 couponRates).as(Terms::new);
+    }
+
+    private static Arbitrary<Adjustments> adjustments() {
+        Arbitrary<Adjustments> uniform = Arbitraries.of(BusinessDayConvention.class)
+                .map(convention -> new Adjustments(convention, convention, false));
+        Arbitrary<Adjustments> sebiStyle = Combinators.combine(
+                        Arbitraries.of(BusinessDayConvention.class),
+                        Arbitraries.of(BusinessDayConvention.class))
+                .as((coupon, maturity) -> new Adjustments(coupon, maturity, true));
+        return Arbitraries.oneOf(uniform, sebiStyle);
     }
 
     @Provide
@@ -73,8 +93,11 @@ class ScheduleProperties {
         Arbitrary<Integer> extraDays = Arbitraries.integers().between(0, 45);
         return Combinators.combine(terms(), issueDates, tenorMonths, extraDays, Arbitraries.of(StubConvention.class))
                 .as((terms, issue, months, days, stub) -> {
-                    LocalDate maturity = issue.plusMonths(months).plusDays(days);
-                    return bond(terms, issue, maturity.isAfter(issue) ? maturity : issue.plusDays(1), stub);
+                    LocalDate candidate = issue.plusMonths(months).plusDays(days);
+                    LocalDate maturity = candidate.isAfter(issue) ? candidate : issue.plusDays(1);
+                    LocalDate redemption = terms.adjustments().maturity().adjust(maturity, terms.calendar());
+                    Terms valid = redemption.isAfter(issue) ? terms : terms.withoutRedemptionAdjustment();
+                    return bond(valid, issue, maturity, stub);
                 });
     }
 
@@ -85,9 +108,10 @@ class ScheduleProperties {
         return Combinators.combine(terms(), anchors, periodCounts, Arbitraries.of(StubConvention.class))
                 .as((terms, anchor, periods, stub) -> {
                     CouponCycle cycle = new CouponCycle(anchor, terms.frequency(), terms.endOfMonth());
+                    Terms regular = terms.withoutRedemptionAdjustment();
                     Bond bond = stub.generatedBackwardFromMaturity()
-                            ? bond(terms, cycle.dateAt(-periods), cycle.dateAt(0), stub)
-                            : bond(terms, cycle.dateAt(0), cycle.dateAt(periods), stub);
+                            ? bond(regular, cycle.dateAt(-periods), cycle.dateAt(0), stub)
+                            : bond(regular, cycle.dateAt(0), cycle.dateAt(periods), stub);
                     return new RegularBond(bond, periods);
                 });
     }
@@ -98,7 +122,8 @@ class ScheduleProperties {
 
         assertThat(flows).isNotEmpty();
         assertThat(flows.getFirst().accrualStartDate()).isEqualTo(bond.issueDate());
-        assertThat(flows.getLast().accrualEndDate()).isEqualTo(bond.maturityDate());
+        assertThat(flows.getLast().accrualEndDate())
+                .isEqualTo(bond.accrueToAdjustedMaturity() ? bond.redemptionDate() : bond.maturityDate());
         for (int i = 0; i < flows.size(); i++) {
             CashFlow flow = flows.get(i);
             assertThat(flow.periodNumber()).isEqualTo(i + 1);
@@ -140,12 +165,17 @@ class ScheduleProperties {
     void everyAdjustedPaymentDateIsABusinessDay(@ForAll("bonds") Bond bond) {
         List<CashFlow> flows = generator.generate(bond);
 
-        for (CashFlow flow : flows) {
+        for (CashFlow flow : flows.subList(0, flows.size() - 1)) {
             assertThat(flow.paymentDate())
-                    .isEqualTo(bond.businessDayConvention().adjust(flow.accrualEndDate(), bond.calendar()));
-            if (bond.businessDayConvention() != BusinessDayConvention.UNADJUSTED) {
+                    .isEqualTo(bond.couponBusinessDayConvention().adjust(flow.accrualEndDate(), bond.calendar()));
+            if (bond.couponBusinessDayConvention() != BusinessDayConvention.UNADJUSTED) {
                 assertThat(bond.calendar().isBusinessDay(flow.paymentDate())).isTrue();
             }
+        }
+        LocalDate redemption = flows.getLast().paymentDate();
+        assertThat(redemption).isEqualTo(bond.maturityBusinessDayConvention().adjust(bond.maturityDate(), bond.calendar()));
+        if (bond.maturityBusinessDayConvention() != BusinessDayConvention.UNADJUSTED) {
+            assertThat(bond.calendar().isBusinessDay(redemption)).isTrue();
         }
     }
 
@@ -159,6 +189,9 @@ class ScheduleProperties {
 
     @Property
     void atMostOneStubAndOnlyAtTheConfiguredEnd(@ForAll("bonds") Bond bond) {
+        if (bond.accrueToAdjustedMaturity()) {
+            return;
+        }
         List<CashFlow> flows = generator.generate(bond);
 
         List<CashFlow> stubs = flows.stream().filter(CashFlow::stub).toList();
@@ -176,9 +209,10 @@ class ScheduleProperties {
             return;
         }
 
-        BigDecimal sum = sumOfYearFractions(generator.generate(bond));
+        List<CashFlow> flows = generator.generate(bond);
+        BigDecimal sum = sumOfYearFractions(flows);
         BigDecimal whole = dayCount.yearFraction(
-                AccrualPeriod.of(bond.issueDate(), bond.maturityDate(), bond.couponCycle()));
+                AccrualPeriod.of(bond.issueDate(), flows.getLast().accrualEndDate(), bond.couponCycle()));
 
         assertThat(sum).isCloseTo(whole, within(EXACT));
     }
@@ -218,7 +252,9 @@ class ScheduleProperties {
                 .issueDate(issue)
                 .maturityDate(maturity)
                 .dayCount(terms.dayCount())
-                .businessDayConvention(terms.businessDayConvention())
+                .couponBusinessDayConvention(terms.adjustments().coupon())
+                .maturityBusinessDayConvention(terms.adjustments().maturity())
+                .accrueToAdjustedMaturity(terms.adjustments().accrueToAdjustedMaturity())
                 .calendar(terms.calendar())
                 .endOfMonth(terms.endOfMonth())
                 .stubConvention(stub)

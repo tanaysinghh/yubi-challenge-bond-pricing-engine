@@ -19,11 +19,14 @@ public record Bond(
         LocalDate issueDate,
         LocalDate maturityDate,
         DayCountConvention dayCount,
-        BusinessDayConvention businessDayConvention,
+        BusinessDayConvention couponBusinessDayConvention,
+        BusinessDayConvention maturityBusinessDayConvention,
         HolidayCalendar calendar,
         boolean endOfMonth,
         int settlementLagDays,
-        StubConvention stubConvention) {
+        StubConvention stubConvention,
+        int exCouponBusinessDays,
+        boolean accrueToAdjustedMaturity) {
 
     public Bond {
         Objects.requireNonNull(faceValue, "faceValue");
@@ -32,7 +35,8 @@ public record Bond(
         Objects.requireNonNull(issueDate, "issueDate");
         Objects.requireNonNull(maturityDate, "maturityDate");
         Objects.requireNonNull(dayCount, "dayCount");
-        Objects.requireNonNull(businessDayConvention, "businessDayConvention");
+        Objects.requireNonNull(couponBusinessDayConvention, "couponBusinessDayConvention");
+        Objects.requireNonNull(maturityBusinessDayConvention, "maturityBusinessDayConvention");
         Objects.requireNonNull(calendar, "calendar");
         Objects.requireNonNull(stubConvention, "stubConvention");
         if (faceValue.signum() <= 0) {
@@ -48,11 +52,35 @@ public record Bond(
         if (settlementLagDays < 0) {
             throw new IllegalArgumentException("Settlement lag must not be negative: " + settlementLagDays);
         }
+        if (exCouponBusinessDays < 0) {
+            throw new IllegalArgumentException("Ex-coupon days must not be negative: " + exCouponBusinessDays);
+        }
+        if (accrueToAdjustedMaturity && !redemptionDate(maturityBusinessDayConvention, calendar, maturityDate)
+                .isAfter(issueDate)) {
+            throw new IllegalArgumentException("Adjusted redemption date must be after issue " + issueDate);
+        }
     }
 
     public CouponCycle couponCycle() {
         LocalDate anchor = stubConvention.generatedBackwardFromMaturity() ? maturityDate : issueDate;
         return new CouponCycle(anchor, frequency, endOfMonth);
+    }
+
+    public LocalDate redemptionDate() {
+        return redemptionDate(maturityBusinessDayConvention, calendar, maturityDate);
+    }
+
+    public LocalDate settlementDate(LocalDate tradeDate) {
+        return calendar.addBusinessDays(Objects.requireNonNull(tradeDate, "tradeDate"), settlementLagDays);
+    }
+
+    public LocalDate exCouponDate(LocalDate couponDate) {
+        return exCouponBusinessDays == 0 ? couponDate : calendar.addBusinessDays(couponDate, -exCouponBusinessDays);
+    }
+
+    private static LocalDate redemptionDate(BusinessDayConvention convention, HolidayCalendar calendar,
+                                            LocalDate maturityDate) {
+        return convention.adjust(maturityDate, calendar);
     }
 
     public static Builder builder() {
@@ -66,13 +94,16 @@ public record Bond(
         private LocalDate issueDate;
         private LocalDate maturityDate;
         private DayCountConvention dayCount = DayCountConventions.ACT_ACT_ICMA;
-        private BusinessDayConvention businessDayConvention = BusinessDayConvention.FOLLOWING;
+        private BusinessDayConvention couponBusinessDayConvention = BusinessDayConvention.FOLLOWING;
+        private BusinessDayConvention maturityBusinessDayConvention = BusinessDayConvention.FOLLOWING;
         private HolidayCalendar calendar = HolidayCalendars.WEEKENDS;
         private boolean endOfMonth;
         private int settlementLagDays = 1;
         private StubConvention stubConvention = StubConvention.SHORT_FIRST;
+        private int exCouponBusinessDays;
+        private boolean accrueToAdjustedMaturity;
 
-        private Builder() {
+        Builder() {
         }
 
         public Builder faceValue(BigDecimal faceValue) {
@@ -114,7 +145,18 @@ public record Bond(
         }
 
         public Builder businessDayConvention(BusinessDayConvention businessDayConvention) {
-            this.businessDayConvention = businessDayConvention;
+            this.couponBusinessDayConvention = businessDayConvention;
+            this.maturityBusinessDayConvention = businessDayConvention;
+            return this;
+        }
+
+        public Builder couponBusinessDayConvention(BusinessDayConvention couponBusinessDayConvention) {
+            this.couponBusinessDayConvention = couponBusinessDayConvention;
+            return this;
+        }
+
+        public Builder maturityBusinessDayConvention(BusinessDayConvention maturityBusinessDayConvention) {
+            this.maturityBusinessDayConvention = maturityBusinessDayConvention;
             return this;
         }
 
@@ -138,9 +180,20 @@ public record Bond(
             return this;
         }
 
+        public Builder exCouponBusinessDays(int exCouponBusinessDays) {
+            this.exCouponBusinessDays = exCouponBusinessDays;
+            return this;
+        }
+
+        public Builder accrueToAdjustedMaturity(boolean accrueToAdjustedMaturity) {
+            this.accrueToAdjustedMaturity = accrueToAdjustedMaturity;
+            return this;
+        }
+
         public Bond build() {
             return new Bond(faceValue, couponRate, frequency, issueDate, maturityDate, dayCount,
-                    businessDayConvention, calendar, endOfMonth, settlementLagDays, stubConvention);
+                    couponBusinessDayConvention, maturityBusinessDayConvention, calendar, endOfMonth,
+                    settlementLagDays, stubConvention, exCouponBusinessDays, accrueToAdjustedMaturity);
         }
     }
 }
