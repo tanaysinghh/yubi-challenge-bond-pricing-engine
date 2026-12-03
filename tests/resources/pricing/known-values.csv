@@ -1,0 +1,13 @@
+case,source,face,coupon,frequency,dayCount,endOfMonth,issue,maturity,settlement,yield,cleanPrice,field,expected,decimals
+3y 5% annual at 6%,"Textbook PV example: 50/1.06 + 50/1.06^2 + 1050/1.06^3",1000,0.05,1,ACT/ACT ICMA,false,2020-01-01,2023-01-01,2020-01-01,0.06,,dirtyPrice,973.27,2
+20y 10% semi-annual at 11%,"Fabozzi, Bond Markets Analysis and Strategies, pricing chapter",1000,0.10,2,ACT/ACT ICMA,false,2000-01-15,2020-01-15,2000-01-15,0.11,,cleanPrice,919.77,2
+Excel PRICE documentation example,"Microsoft Excel PRICE function docs: 2008-02-15 to 2017-11-15, 5.75%, yield 6.5%, basis 0",100,0.0575,2,30U/360,false,2007-11-15,2017-11-15,2008-02-15,0.065,,cleanPrice,94.63436,5
+Excel YIELD documentation example,"Microsoft Excel YIELD function docs: 2008-02-15 to 2016-11-15, 5.75%, price 95.04287, basis 0",100,0.0575,2,30U/360,false,2007-11-15,2016-11-15,2008-02-15,,95.04287,yieldToMaturity,0.065,6
+Excel DURATION documentation example,"Microsoft Excel DURATION function docs: 2008-01-01 to 2016-01-01, 8% coupon, 9% yield, basis 1",100,0.08,2,ACT/ACT ICMA,false,2008-01-01,2016-01-01,2008-01-01,0.09,,macaulayDuration,5.993775,6
+Excel MDURATION documentation example,"Microsoft Excel MDURATION function docs: 2008-01-01 to 2016-01-01, 8% coupon, 9% yield, basis 1",100,0.08,2,ACT/ACT ICMA,false,2008-01-01,2016-01-01,2008-01-01,0.09,,modifiedDuration,5.73567,5
+Excel ACCRINT documentation example,"Microsoft Excel ACCRINT function docs: issue 2008-03-01, settlement 2008-05-01, 10%, par 1000, basis 0",1000,0.10,2,30U/360,true,2008-03-01,2010-08-31,2008-05-01,0.10,,accruedInterest,16.666667,6
+5y 9% semi-annual par modified duration,"Fabozzi, Bond Markets Analysis and Strategies, duration chapter: 3.96",100,0.09,2,ACT/ACT ICMA,false,2000-01-01,2005-01-01,2000-01-01,0.09,,modifiedDuration,3.96,2
+3y 10% annual par Macaulay duration,"Standard textbook Macaulay duration example: 2.7355 years",1000,0.10,1,ACT/ACT ICMA,false,2020-06-30,2023-06-30,2020-06-30,0.10,,macaulayDuration,2.7355,4
+5y zero coupon at 5% annual,"Closed form 1000 / 1.05^5",1000,0,1,ACT/ACT ICMA,false,2020-01-01,2025-01-01,2020-01-01,0.05,,dirtyPrice,783.53,2
+5y zero coupon at 5% semi-annual,"Closed form 1000 / 1.025^10",1000,0,2,ACT/ACT ICMA,false,2020-01-01,2025-01-01,2020-01-01,0.05,,dirtyPrice,781.20,2
+SEBI circular example bond at its coupon rate,"SEBI CIR/IMD/DF-1/122/2016 example terms; par identity at yield = coupon",1000000,0.0895,1,ACT/ACT SEBI,false,2013-11-13,2018-11-13,2013-11-13,0.0895,,dirtyPrice,1000000.00,2

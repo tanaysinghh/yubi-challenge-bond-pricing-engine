@@ -1,0 +1,196 @@
+package com.yubi.bondengine.pricing;
+
+import com.yubi.bondengine.daycount.AccrualPeriod;
+import com.yubi.bondengine.domain.Bond;
+import com.yubi.bondengine.domain.CashFlow;
+import com.yubi.bondengine.numeric.BigMath;
+import com.yubi.bondengine.numeric.Precision;
+import com.yubi.bondengine.time.CouponCycle;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+public final class DiscountSchedule implements PriceFunction {
+
+    private static final BigDecimal TWO = BigDecimal.valueOf(2);
+
+    private final LocalDate settlementDate;
+    private final List<CashFlow> cashFlows;
+    private final List<BigDecimal> amounts;
+    private final List<BigDecimal> periodsFromSettlement;
+    private final List<BigDecimal> periodLengths;
+    private final BigDecimal accruedInterest;
+    private final boolean exCoupon;
+    private final BigDecimal paymentsPerYear;
+    private final boolean simpleInterest;
+
+    private DiscountSchedule(LocalDate settlementDate, List<CashFlow> cashFlows, List<BigDecimal> periodsFromSettlement,
+                             List<BigDecimal> periodLengths, BigDecimal accruedInterest, boolean exCoupon,
+                             int paymentsPerYear, boolean simpleInterest) {
+        this.settlementDate = settlementDate;
+        this.cashFlows = List.copyOf(cashFlows);
+        this.amounts = cashFlows.stream().map(CashFlow::totalAmount).toList();
+        this.periodsFromSettlement = List.copyOf(periodsFromSettlement);
+        this.periodLengths = List.copyOf(periodLengths);
+        this.accruedInterest = accruedInterest;
+        this.exCoupon = exCoupon;
+        this.paymentsPerYear = BigDecimal.valueOf(paymentsPerYear);
+        this.simpleInterest = simpleInterest;
+    }
+
+    public static DiscountSchedule of(Bond bond, List<CashFlow> schedule, LocalDate settlementDate,
+                                      PricingConventions conventions) {
+        Objects.requireNonNull(settlementDate, "settlementDate");
+        if (settlementDate.isBefore(bond.issueDate())) {
+            throw new IllegalArgumentException(
+                    "Settlement " + settlementDate + " is before issue " + bond.issueDate());
+        }
+        int current = firstPeriodEndingAfter(schedule, settlementDate);
+        CashFlow period = schedule.get(current);
+        CouponCycle cycle = bond.couponCycle();
+
+        BigDecimal elapsedYearFraction = bond.dayCount().yearFraction(
+                AccrualPeriod.of(period.accrualStartDate(), settlementDate, cycle));
+        BigDecimal grossAccrued = Precision.multiply(
+                Precision.multiply(bond.faceValue(), bond.couponRate()), elapsedYearFraction);
+        boolean exCoupon = bond.exCouponBusinessDays() > 0
+                && !settlementDate.isBefore(bond.exCouponDate(period.accrualEndDate()));
+        BigDecimal accrued = exCoupon ? Precision.subtract(grossAccrued, period.couponAmount()) : grossAccrued;
+
+        BigDecimal currentLength = cycle.couponPeriodsBetween(period.accrualStartDate(), period.accrualEndDate());
+        BigDecimal remainingShare = BigDecimal.ONE.subtract(elapsedShare(period, settlementDate, elapsedYearFraction));
+        BigDecimal time = Precision.multiply(currentLength, remainingShare);
+
+        List<CashFlow> remaining = new ArrayList<>();
+        List<BigDecimal> times = new ArrayList<>();
+        List<BigDecimal> lengths = new ArrayList<>();
+        remaining.add(exCoupon ? withoutCoupon(period) : period);
+        times.add(time);
+        lengths.add(time);
+        for (CashFlow flow : schedule.subList(current + 1, schedule.size())) {
+            BigDecimal length = cycle.couponPeriodsBetween(flow.accrualStartDate(), flow.accrualEndDate());
+            time = Precision.add(time, length);
+            remaining.add(flow);
+            times.add(time);
+            lengths.add(length);
+        }
+        boolean simple = conventions.simpleInterestInFinalPeriod() && remaining.size() == 1;
+        return new DiscountSchedule(settlementDate, remaining, times, lengths, accrued, exCoupon,
+                bond.frequency().paymentsPerYear(), simple);
+    }
+
+    public LocalDate settlementDate() {
+        return settlementDate;
+    }
+
+    public List<CashFlow> cashFlows() {
+        return cashFlows;
+    }
+
+    public List<BigDecimal> periodsFromSettlement() {
+        return periodsFromSettlement;
+    }
+
+    public BigDecimal accruedInterest() {
+        return accruedInterest;
+    }
+
+    public boolean exCoupon() {
+        return exCoupon;
+    }
+
+    public boolean simpleInterest() {
+        return simpleInterest;
+    }
+
+    public BigDecimal yearsToFinalCashFlow() {
+        return Precision.divide(periodsFromSettlement.getLast(), paymentsPerYear);
+    }
+
+    @Override
+    public BigDecimal minimumYield() {
+        BigDecimal periodsToBreak = simpleInterest ? periodsFromSettlement.getFirst() : BigDecimal.ONE;
+        return Precision.divide(paymentsPerYear, periodsToBreak).negate();
+    }
+
+    @Override
+    public PriceSensitivity evaluate(BigDecimal yield) {
+        Objects.requireNonNull(yield, "yield");
+        if (yield.compareTo(minimumYield()) <= 0) {
+            throw new IllegalArgumentException(
+                    "Yield " + yield + " must be greater than " + minimumYield() + " for this bond");
+        }
+        return simpleInterest ? evaluateSimpleInterest(yield) : evaluateCompounded(yield);
+    }
+
+    private PriceSensitivity evaluateSimpleInterest(BigDecimal yield) {
+        BigDecimal tau = Precision.divide(periodsFromSettlement.getFirst(), paymentsPerYear);
+        BigDecimal denominator = Precision.add(BigDecimal.ONE, Precision.multiply(yield, tau));
+        BigDecimal price = Precision.divide(amounts.getFirst(), denominator);
+        BigDecimal priceTimesTau = Precision.multiply(price, tau);
+        BigDecimal first = Precision.divide(priceTimesTau, denominator).negate();
+        BigDecimal second = Precision.divide(
+                Precision.multiply(priceTimesTau, Precision.multiply(TWO, tau)),
+                Precision.multiply(denominator, denominator));
+        return new PriceSensitivity(price, first, second, priceTimesTau);
+    }
+
+    private PriceSensitivity evaluateCompounded(BigDecimal yield) {
+        BigDecimal base = Precision.add(BigDecimal.ONE, Precision.divide(yield, paymentsPerYear));
+        BigDecimal logBase = BigMath.ln(base);
+        BigDecimal inverseBase = Precision.divide(BigDecimal.ONE, base);
+
+        BigDecimal price = BigDecimal.ZERO;
+        BigDecimal timeWeighted = BigDecimal.ZERO;
+        BigDecimal curvatureWeighted = BigDecimal.ZERO;
+        BigDecimal discountFactor = BigDecimal.ONE;
+        for (int i = 0; i < amounts.size(); i++) {
+            BigDecimal step = periodLengths.get(i);
+            discountFactor = step.compareTo(BigDecimal.ONE) == 0
+                    ? Precision.multiply(discountFactor, inverseBase)
+                    : Precision.multiply(discountFactor, BigMath.exp(Precision.multiply(step, logBase).negate()));
+            BigDecimal time = periodsFromSettlement.get(i);
+            BigDecimal presentValue = Precision.multiply(amounts.get(i), discountFactor);
+            price = Precision.add(price, presentValue);
+            timeWeighted = Precision.add(timeWeighted, Precision.multiply(presentValue, time));
+            curvatureWeighted = Precision.add(curvatureWeighted,
+                    Precision.multiply(presentValue, Precision.multiply(time, Precision.add(time, BigDecimal.ONE))));
+        }
+        BigDecimal first = Precision.divide(timeWeighted, Precision.multiply(paymentsPerYear, base)).negate();
+        BigDecimal second = Precision.divide(curvatureWeighted,
+                Precision.multiply(Precision.multiply(paymentsPerYear, paymentsPerYear), Precision.multiply(base, base)));
+        return new PriceSensitivity(price, first, second, Precision.divide(timeWeighted, paymentsPerYear));
+    }
+
+    private static int firstPeriodEndingAfter(List<CashFlow> schedule, LocalDate settlementDate) {
+        for (int i = 0; i < schedule.size(); i++) {
+            if (schedule.get(i).accrualEndDate().isAfter(settlementDate)) {
+                return i;
+            }
+        }
+        throw new IllegalArgumentException("Settlement " + settlementDate
+                + " is on or after the final accrual date " + schedule.getLast().accrualEndDate()
+                + "; the bond has no remaining cash flows");
+    }
+
+    private static BigDecimal elapsedShare(CashFlow period, LocalDate settlementDate, BigDecimal elapsedYearFraction) {
+        if (period.yearFraction().signum() > 0) {
+            BigDecimal share = Precision.divide(elapsedYearFraction, period.yearFraction());
+            if (share.signum() >= 0 && share.compareTo(BigDecimal.ONE) < 0) {
+                return share;
+            }
+        }
+        return Precision.ratio(
+                ChronoUnit.DAYS.between(period.accrualStartDate(), settlementDate),
+                ChronoUnit.DAYS.between(period.accrualStartDate(), period.accrualEndDate()));
+    }
+
+    private static CashFlow withoutCoupon(CashFlow flow) {
+        return new CashFlow(flow.periodNumber(), flow.accrualStartDate(), flow.accrualEndDate(), flow.paymentDate(),
+                flow.yearFraction(), BigDecimal.ZERO, flow.principalAmount(), flow.stub());
+    }
+}

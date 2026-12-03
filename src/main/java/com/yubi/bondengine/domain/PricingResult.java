@@ -2,6 +2,7 @@ package com.yubi.bondengine.domain;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Objects;
 
 public record PricingResult(
@@ -12,7 +13,13 @@ public record PricingResult(
         BigDecimal yieldToMaturity,
         BigDecimal macaulayDuration,
         BigDecimal modifiedDuration,
-        BigDecimal convexity) {
+        BigDecimal convexity,
+        BigDecimal dv01,
+        BigDecimal effectiveDuration,
+        BigDecimal effectiveConvexity,
+        boolean exCoupon,
+        List<CashFlow> cashFlows,
+        int solverIterations) {
 
     public PricingResult {
         Objects.requireNonNull(settlementDate, "settlementDate");
@@ -23,5 +30,12 @@ public record PricingResult(
         Objects.requireNonNull(macaulayDuration, "macaulayDuration");
         Objects.requireNonNull(modifiedDuration, "modifiedDuration");
         Objects.requireNonNull(convexity, "convexity");
+        Objects.requireNonNull(dv01, "dv01");
+        Objects.requireNonNull(effectiveDuration, "effectiveDuration");
+        Objects.requireNonNull(effectiveConvexity, "effectiveConvexity");
+        cashFlows = List.copyOf(Objects.requireNonNull(cashFlows, "cashFlows"));
+        if (solverIterations < 0) {
+            throw new IllegalArgumentException("Solver iterations must not be negative: " + solverIterations);
+        }
     }
 }

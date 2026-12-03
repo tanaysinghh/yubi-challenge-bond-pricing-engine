@@ -1,0 +1,102 @@
+package com.yubi.bondengine.pricing;
+
+import com.yubi.bondengine.domain.Bond;
+import com.yubi.bondengine.domain.PricingResult;
+import com.yubi.bondengine.numeric.Precision;
+import com.yubi.bondengine.schedule.CashFlowScheduleGenerator;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.Objects;
+
+public final class BondPricer {
+
+    private static final BigDecimal TWO = BigDecimal.valueOf(2);
+
+    private final PricingConventions conventions;
+    private final CashFlowScheduleGenerator generator;
+    private final YieldSolver solver;
+
+    public BondPricer() {
+        this(PricingConventions.DEFAULT);
+    }
+
+    public BondPricer(PricingConventions conventions) {
+        this(conventions, new CashFlowScheduleGenerator(), new YieldSolver());
+    }
+
+    public BondPricer(PricingConventions conventions, CashFlowScheduleGenerator generator, YieldSolver solver) {
+        this.conventions = Objects.requireNonNull(conventions, "conventions");
+        this.generator = Objects.requireNonNull(generator, "generator");
+        this.solver = Objects.requireNonNull(solver, "solver");
+    }
+
+    public DiscountSchedule discountSchedule(Bond bond, LocalDate settlementDate) {
+        Objects.requireNonNull(bond, "bond");
+        return DiscountSchedule.of(bond, generator.generate(bond), settlementDate, conventions);
+    }
+
+    public BigDecimal accruedInterest(Bond bond, LocalDate settlementDate) {
+        return discountSchedule(bond, settlementDate).accruedInterest();
+    }
+
+    public PricingResult priceFromYield(Bond bond, LocalDate settlementDate, BigDecimal yield) {
+        Objects.requireNonNull(yield, "yield");
+        return result(discountSchedule(bond, settlementDate), yield, 0);
+    }
+
+    public PricingResult priceFromCleanPrice(Bond bond, LocalDate settlementDate, BigDecimal cleanPrice) {
+        Objects.requireNonNull(cleanPrice, "cleanPrice");
+        DiscountSchedule schedule = discountSchedule(bond, settlementDate);
+        BigDecimal dirtyTarget = cleanPrice.add(schedule.accruedInterest());
+        YieldSolution solution = solver.solve(schedule, dirtyTarget, initialGuess(bond, schedule, dirtyTarget));
+        return result(schedule, solution.yield(), solution.iterations());
+    }
+
+    public YieldSolution solveYield(Bond bond, LocalDate settlementDate, BigDecimal cleanPrice) {
+        DiscountSchedule schedule = discountSchedule(bond, settlementDate);
+        BigDecimal dirtyTarget = cleanPrice.add(schedule.accruedInterest());
+        return solver.solve(schedule, dirtyTarget, initialGuess(bond, schedule, dirtyTarget));
+    }
+
+    private PricingResult result(DiscountSchedule schedule, BigDecimal yield, int solverIterations) {
+        PriceSensitivity sensitivity = schedule.evaluate(yield);
+        BigDecimal dirty = sensitivity.price();
+        BigDecimal accrued = schedule.accruedInterest();
+        BigDecimal clean = dirty.subtract(accrued);
+
+        BigDecimal bump = conventions.effectiveMetricsBump();
+        BigDecimal priceDown = schedule.price(Precision.subtract(yield, bump));
+        BigDecimal priceUp = schedule.price(Precision.add(yield, bump));
+        BigDecimal effectiveDuration = Precision.divide(Precision.subtract(priceDown, priceUp),
+                Precision.multiply(Precision.multiply(TWO, bump), dirty));
+        BigDecimal effectiveConvexity = Precision.divide(
+                Precision.subtract(Precision.add(priceDown, priceUp), Precision.multiply(TWO, dirty)),
+                Precision.multiply(Precision.multiply(bump, bump), dirty));
+
+        return new PricingResult(
+                schedule.settlementDate(),
+                clean,
+                dirty,
+                accrued,
+                yield,
+                Precision.divide(sensitivity.timeWeightedPresentValue(), dirty),
+                Precision.divide(sensitivity.firstDerivative(), dirty).negate(),
+                Precision.divide(sensitivity.secondDerivative(), dirty),
+                Precision.multiply(sensitivity.firstDerivative(), Precision.ONE_BASIS_POINT).negate(),
+                effectiveDuration,
+                effectiveConvexity,
+                schedule.exCoupon(),
+                schedule.cashFlows(),
+                solverIterations);
+    }
+
+    private static BigDecimal initialGuess(Bond bond, DiscountSchedule schedule, BigDecimal dirtyPrice) {
+        BigDecimal face = bond.faceValue();
+        BigDecimal years = schedule.yearsToFinalCashFlow();
+        BigDecimal annualCoupon = Precision.multiply(face, bond.couponRate());
+        BigDecimal pullToPar = Precision.divide(Precision.subtract(face, dirtyPrice), years);
+        BigDecimal averagePrice = Precision.divide(Precision.add(face, dirtyPrice), TWO);
+        return Precision.divide(Precision.add(annualCoupon, pullToPar), averagePrice);
+    }
+}
