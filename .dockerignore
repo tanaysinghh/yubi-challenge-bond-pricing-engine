@@ -1,0 +1,10 @@
+.git
+.idea
+.vscode
+target
+out
+data/stress-bonds.csv
+benchmarks/target
+*.log
+*.iml
+.jqwik-database
