@@ -1,15 +1,11 @@
-FROM eclipse-temurin:21.0.13.1_2-jdk-noble@sha256:43151467884a80872f6b3683c08969a8d07188ce3d0c357da52bb7e931c350c1 AS build
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends unzip=6.0-28ubuntu4 \
-    && rm -rf /var/lib/apt/lists/*
+FROM maven:3.9.16-eclipse-temurin-21-alpine@sha256:308cba8b638ed7e4658cea3f8399066219466211c805f6d5728c3c9c7614661b AS build
 WORKDIR /workspace
-COPY .mvn/ .mvn/
-COPY mvnw pom.xml ./
+COPY pom.xml ./
+RUN mvn -B -ntp dependency:go-offline
 COPY src/ src/
 COPY tests/ tests/
 COPY data/ data/
-RUN --mount=type=cache,target=/root/.m2 \
-    sh ./mvnw -B -ntp clean verify \
+RUN mvn -B -ntp clean verify \
     && cp target/bond-pricing-engine-0.1.0.jar /workspace/app.jar
 
 FROM eclipse-temurin:21.0.13.1_2-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70
