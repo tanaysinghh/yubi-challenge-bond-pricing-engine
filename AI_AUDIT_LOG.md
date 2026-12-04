@@ -304,3 +304,16 @@ A row is flagged only when the aligned value and plain QuantLib differ by more t
 - **Diagnosed:** `SettlementProperties` (10,000 tries) failed on a fresh random seed during the final `./mvnw clean verify`. The earlier green run had not drawn this case. Shrunk sample: a 30U/360 annual bond, issued 2018-01-30, maturing 2018-01-31 and settled on issue.
 - **Fix:** When the 30/360 length of an irregular period is not positive, `DiscountSchedule.couponPeriods` falls back to the actual-day ICMA geometry, which is always positive for a non-empty period. QuantLib parity is unchanged, because no reference bond has a zero-day 30/360 stub.
 - **Test:** `DiscountScheduleTest.thirty360StubWithZero30360DaysFallsBackToActualDaysAndStillPrices` pins the shrunk sample: it prices at exactly 1,000 at a zero yield. The property passed five further random-seed runs.
+
+## Phase 5: optional web UI
+
+### C18. The UI build is opt-in, because Node would have slowed the default build
+- **Measured:** `./mvnw clean package -DskipTests` takes 9.1 s. With `-Pui` and nothing cached, it takes 83 s: the pinned Node 24.23.0 download, then `npm ci` (22 s), then a 0.1 s Vite build. Even warm, `-Pui` adds 2.7 s. The brief's limit was about 30 s cold, so the UI is behind the `ui` Maven profile and the `UI=on` Docker build argument. `make run`, the default image and its CLI command are unchanged.
+- **Trap avoided in Docker:** the obvious plan was to run `-Pui` inside the existing Maven build stage. `frontend-maven-plugin` downloads the glibc build of Node, which cannot run on the musl-based Alpine Maven image. With `UI=on`, the Dockerfile builds the frontend in a pinned `node:24.23.0-alpine` stage and copies `dist/` into `src/main/resources/static/`. With the default `UI=off`, that stage is an empty `scratch` stage. BuildKit never builds the Node stage, so the default build pulls no Node image.
+- **Precision kept at the edge:** the form takes percentages, but the API takes fractions. Converting with JavaScript numbers would send values such as `0.07250000000000001`. `frontend/src/decimal.ts` moves the decimal point in the string instead, and rounds displayed values half-up as strings. The tooltip on each figure shows all 34 digits from the API.
+
+### C19. Flaws the headless-browser check caught in the first UI build
+- **Overflowing input:** the Coupon input overflowed its half of the two-column row. A grid item's default `min-width: auto` let the input's intrinsic width win. Fixed with `min-width: 0` on the field and `width: 100%` on inputs.
+- **Confusing error text:** a 150% coupon showed the API's "must be in [0, 1]" beside a field labelled in percent. The message now says what was sent: "must be in [0, 1] (sent as 1.5)".
+- **Console noise:** the missing favicon caused a 404 on every load. The page now declares an empty inline icon.
+- **My own test harness:** my first headless script used triple-click to select inputs. That did not select the text, so the typed values were appended and the run looked like a failure. I switched to select-all, typed again and re-checked: price from yield, yield from price, the ProblemDetail field errors, the crosshair tooltip, the dark and light schemes, and a 420 px layout.
