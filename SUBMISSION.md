@@ -43,7 +43,7 @@ Edge cases: stubs, end-of-month, leap years, ex-coupon (negative accrued), coupo
 - **Single 10-year bond:** price p50 180 µs, p99 293 µs; yield p50 558 µs.
 - **100k batch (JMH):** 10.8 s (9,230 bonds/s); parallel speedup 10.0×, cache 1.68×.
 - **100k CLI stress run:** all 100,000 priced in 15.4 s; p50 1.60 ms, p99 26.3 ms.
-- **Docker:** 178 s build and run with base images cached; 666 s fully cold on a measured 0.5 MB/s link; an estimated 60–90 s at 10 MB/s.
+- **Docker** (measured on a ~0.5 MB/s link): 178 s build and run with base images cached; 666 s fully cold; an estimated 60–90 s at 10 MB/s.
 
 **QuantLib 1.44 parity, 500 bonds** (tolerances: price 1e-8 per 100, yield 1e-10). Maximum deviations: clean price 3.8e-12, accrued 1.2e-14, yield 4.5e-15, modified duration 8.3e-15, convexity 1.2e-14. 22 bonds are compared after aligning two documented convention differences.
 

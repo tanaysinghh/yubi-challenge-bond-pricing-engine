@@ -108,20 +108,24 @@ Absolute p50 values from different runs on this laptop are not directly comparab
 
 ## Docker
 
-The image was built fully cold: no base images, no build cache, no Maven repository. The connection was about 0.5 MB/s.
+Two cold builds were made on this machine, with no build cache and no Maven repository. The network conditions differed:
+- **Run 1 (Phase 3):** about 0.5 MB/s, measured from the 196 MB Maven image pull. This run started fully cold, without base images.
+- **Run 2 (Phase 5, after the UI stage was added):** about 0.2 MB/s, inferred from the same `go-offline` download taking 318 s instead of 136 s. The base images were already present, so they were not pulled again.
 
-| Step | Time |
-|---|---|
-| Pull `maven:3.9.16-eclipse-temurin-21-alpine` (196 MB compressed) | 411 s |
-| Pull `eclipse-temurin:21.0.13.1_2-jre-alpine` | 77 s |
-| `docker build --no-cache`, base images present | **175 s** |
-| &nbsp;&nbsp;`mvn dependency:go-offline` layer (network) | 136 s |
-| &nbsp;&nbsp;`mvn clean verify`: compile, 348 tests, package | 34 s |
-| `docker run` on the 50-bond sample | **3 s** |
-| **Build + run, base images present** | **178 s** |
-| **Fully cold, pulls included** | **666 s** |
-| Fully cold on a 10 MB/s link | about 60–90 s (**estimate, not measured**) |
-| Rebuild after a source change | 33 s |
+| Step | Run 1 (about 0.5 MB/s) | Run 2 (about 0.2 MB/s) |
+|---|---|---|
+| Pull `maven:3.9.16-eclipse-temurin-21-alpine` (196 MB compressed) | 411 s | not repeated |
+| Pull `eclipse-temurin:21.0.13.1_2-jre-alpine` | 77 s | not repeated |
+| `docker build --no-cache`, base images present | **175 s** | **395 s** |
+| &nbsp;&nbsp;`mvn dependency:go-offline` layer (network) | 136 s | 318 s |
+| &nbsp;&nbsp;`mvn clean verify`: compile, tests, package | 34 s | 71 s (365 tests) |
+| `docker run` on the 50-bond sample | **3 s** | not timed |
+| **Build + run, base images present** | **178 s** | not timed |
+| **Fully cold, pulls included** | **666 s** | not measured |
+| Fully cold on a 10 MB/s link | about 60–90 s (**estimate, not measured**) | |
+| Rebuild after a source change | 33 s | 42 s (median of 4, from the A/B below) |
+
+Run 1 was made before Phase 4 added tests, so its suite was smaller. Run 2 ran the current suite of 365 tests.
 
 The 50-bond sample in the container: 287 ms end to end, p50 24 ms and p99 183 ms. That is entirely cold-JVM time, because 50 bonds is too few to warm the JIT.
 
@@ -136,7 +140,7 @@ The UI (`README.md`, Web UI) is built only with `-Pui` or `--build-arg UI=on`.
 | New steps: `ui-off` (`FROM scratch`, `WORKDIR /ui/dist`) and `COPY --from=ui` | 0.0 s each |
 | Node image pulled or `npm` run | never: no `ui-on` step appears in the build log |
 | A/B, old vs new Dockerfile, dependency layer cached, test layer invalidated (4 runs each) | old 43.4 / 41.1 / 41.8 / 41.0 s (median 41.5 s); new 42.3 / 39.8 / 96.6 / 42.4 s (median 42.3 s; the 96.6 s run is an outlier) |
-| `docker build --no-cache`, base images present | 395 s. `go-offline` took 318 s (136 s earlier), because the link was slower on this run. `mvn clean verify` with 365 tests took 71 s |
+| `docker build --no-cache`, base images present | 395 s: run 2 in the table above, on the slower link of about 0.2 MB/s |
 
 Building on the host, without tests:
 

@@ -201,7 +201,7 @@ Each entry has the same fields: **what was wrong / ambiguous**, **how it was dia
   | Pull the JDK and JRE base images | ~299 s |
   | `apt-get update` + `unzip` | 38 s |
   | Wrapper download of Maven + dependency resolution | ~105 s |
-  | Compile + 348 tests | ~30 s |
+  | Compile + tests (348 then; 365 now) | ~30 s |
   | Package | ~16 s |
   | **Build total** | **505 s** |
   | Run on the sample | 3 s |
@@ -226,7 +226,7 @@ Each entry has the same fields: **what was wrong / ambiguous**, **how it was dia
   | Base image pulls | ~299 s | 488 s (411 + 77) |
   | `apt` | 38 s | — |
   | Maven + dependency resolution | ~105 s | 136 s (`go-offline` layer) |
-  | Compile + 348 tests + package | ~46 s | 34 s |
+  | Compile + tests (348 then; 365 now) + package | ~46 s | 34 s |
   | **`docker build` with base images present** | **~206 s** | **175 s** |
   | Run on the sample | 3 s | 3 s |
   | Rebuild after a source change | full rebuild | 33 s |

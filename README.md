@@ -57,24 +57,29 @@ The second command runs the CLI. The third serves the API on port 8080. On Windo
 
 ### Measured
 
-Fully cold: no base images, no build cache, and no Maven repository. Measured on a connection of about 0.5 MB/s:
+Two cold builds, with no build cache and no Maven repository, on the same machine but over different network conditions:
+- **Run 1** was in Phase 3, on a link of about 0.5 MB/s, measured from the 196 MB Maven image pull.
+- **Run 2** was in Phase 5, on a slower link of about 0.2 MB/s. That figure is inferred: the same dependency download took 318 s instead of 136 s.
 
-| Step | Time |
-|---|---|
-| Pull `maven:3.9.16-eclipse-temurin-21-alpine` (build stage, 196 MB compressed) | 411 s |
-| Pull `eclipse-temurin:21.0.13.1_2-jre-alpine` (runtime) | 77 s |
-| `docker build --no-cache` with base images present | **175 s** |
-| &nbsp;&nbsp;of which `mvn dependency:go-offline` (network) | 136 s |
-| &nbsp;&nbsp;of which `mvn clean verify`: compile, 348 tests, package | 34 s |
-| `docker run` on the sample (50 bonds, JVM start included) | **3 s** |
-| Rebuild after a source change (dependency layer reused) | 33 s |
-| `./mvnw clean verify` on the host (Windows, OneDrive folder) | 29 s idle, 63 s under memory pressure |
+| Step | Run 1 (about 0.5 MB/s) | Run 2 (about 0.2 MB/s) |
+|---|---|---|
+| Pull `maven:3.9.16-eclipse-temurin-21-alpine` (build stage, 196 MB compressed) | 411 s | not repeated (image present) |
+| Pull `eclipse-temurin:21.0.13.1_2-jre-alpine` (runtime) | 77 s | not repeated (image present) |
+| `docker build --no-cache` with base images present | **175 s** | **395 s** |
+| &nbsp;&nbsp;of which `mvn dependency:go-offline` (network) | 136 s | 318 s |
+| &nbsp;&nbsp;of which `mvn clean verify`: compile, tests, package | 34 s | 71 s (365 tests) |
+| `docker run` on the sample (50 bonds, JVM start included) | **3 s** | not timed |
+| Rebuild after a source change (dependency layer reused) | 33 s | 42 s (median of 4) |
 
-Two measurements, both on the same link of about 0.5 MB/s:
+Run 1 was made before Phase 4 added tests, so its suite was smaller; run 2 ran the current 365 tests. On the host, `./mvnw clean verify` (365 tests, Windows, OneDrive folder) takes 31 s on an idle machine and 60 s while Docker Desktop is running.
+
+Run 1, the faster link:
 - **Build plus run with base images present: 178 s** (175 s + 3 s). This is under the 3-minute target.
 - **Fully cold, pulls included: 666 s** (411 s + 77 s + 175 s + 3 s). This is over the target, and almost all of it is download time.
 
-**Estimate, not measured:** on a 10 MB/s link the fully cold path should take roughly 1–1.5 minutes. About 140 s of the measured build is downloading, and everything else takes about 40 s. The runtime image is 345 MB uncompressed. `docs/benchmarks.md` has the details.
+On run 2's slower link, the build alone took 395 s, and 318 s of that was downloading.
+
+**Estimate, not measured:** on a 10 MB/s link the fully cold path should take roughly 1–1.5 minutes. About 140 s of run 1's build is downloading, and everything else takes about 40 s. The runtime image is 345 MB uncompressed. `docs/benchmarks.md` has the details.
 
 ## Web UI (optional)
 
