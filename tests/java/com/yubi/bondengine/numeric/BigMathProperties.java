@@ -26,19 +26,19 @@ class BigMathProperties {
         return Arbitraries.bigDecimals().between(new BigDecimal("-60"), new BigDecimal("60")).ofScale(10);
     }
 
-    @Property(tries = 300)
+    @Property
     void expInvertsLn(@ForAll("positives") BigDecimal x) {
         assertRelativelyClose(BigMath.exp(BigMath.ln(x)), x);
     }
 
-    @Property(tries = 300)
+    @Property
     void lnOfProductIsSumOfLns(@ForAll("positives") BigDecimal x, @ForAll("positives") BigDecimal y) {
         BigDecimal left = BigMath.ln(x.multiply(y));
         BigDecimal right = BigMath.ln(x).add(BigMath.ln(y));
         assertThat(left.subtract(right).abs()).isLessThan(new BigDecimal("1e-30"));
     }
 
-    @Property(tries = 300)
+    @Property
     void powerOfSumIsProductOfPowers(@ForAll("bases") BigDecimal base,
                                      @ForAll("exponents") BigDecimal a,
                                      @ForAll("exponents") BigDecimal b) {

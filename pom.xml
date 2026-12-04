@@ -27,6 +27,8 @@
         <junit-jupiter.version>5.14.4</junit-jupiter.version>
         <assertj.version>3.27.7</assertj.version>
         <jqwik.version>1.10.2</jqwik.version>
+        <jqwik.tries>10000</jqwik.tries>
+        <jqwik.heavy.tries>1000</jqwik.heavy.tries>
 
         <maven-clean-plugin.version>3.4.1</maven-clean-plugin.version>
         <maven-resources-plugin.version>3.3.1</maven-resources-plugin.version>
@@ -183,7 +185,31 @@
                         <include>**/*Test.java</include>
                         <include>**/*Properties.java</include>
                     </includes>
+                    <failIfNoSpecifiedTests>false</failIfNoSpecifiedTests>
                 </configuration>
+                <executions>
+                    <execution>
+                        <id>default-test</id>
+                        <configuration>
+                            <excludedGroups>heavy</excludedGroups>
+                            <systemPropertyVariables>
+                                <jqwik.tries.default>${jqwik.tries}</jqwik.tries.default>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>heavy-properties</id>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <groups>heavy</groups>
+                            <systemPropertyVariables>
+                                <jqwik.tries.default>${jqwik.heavy.tries}</jqwik.tries.default>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.springframework.boot</groupId>
@@ -191,4 +217,13 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <profile>
+            <id>stress</id>
+            <properties>
+                <jqwik.heavy.tries>10000</jqwik.heavy.tries>
+            </properties>
+        </profile>
+    </profiles>
 </project>

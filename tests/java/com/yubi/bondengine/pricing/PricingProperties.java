@@ -15,6 +15,7 @@ import net.jqwik.api.Combinators;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.Tag;
 import net.jqwik.time.api.Dates;
 
 import java.math.BigDecimal;
@@ -24,6 +25,7 @@ import java.time.temporal.ChronoUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
+@Tag("heavy")
 class PricingProperties {
 
     private static final BigDecimal YIELD_ROUND_TRIP_TOLERANCE = new BigDecimal("1e-12");
