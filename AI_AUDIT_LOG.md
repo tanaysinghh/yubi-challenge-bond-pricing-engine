@@ -234,3 +234,32 @@ Each entry has the same fields: **what was wrong / ambiguous**, **how it was dia
   The two runs used the same connection, but its bandwidth varied between them: the newer, smaller image took longer to pull. The pull times are therefore not comparable, and the remaining time is network time.
 
   With base images present, build plus run is 178 s, under the 3-minute target. Pulls included, it is not met at 0.5 MB/s. The README states this.
+
+### C13. Cash flows paid on or before settlement were credited to the buyer, or rejected
+- **Wrong:** The current period was chosen by accrual date alone. Its flow was given to the buyer even when Preceding or Modified Following had rolled the payment onto or before settlement, by which point the seller had already been paid.
+  - In `SCHEDULED` mode this silently overpriced the bond by one coupon.
+  - In `ACTUAL_PAYMENT` mode the engine threw instead of pricing.
+
+  Both followed from my assumption that a payment date is never earlier than its accrual date.
+- **Diagnosed:** The 100k stress run had 3 `invalid-bond-terms` failures, all `ACTUAL_PAYMENT` requests whose coupon was rolled back onto settlement. Review classed them as an engine bug, not intended behaviour. A new jqwik property (`SettlementProperties`) reproduced the `SCHEDULED` overpricing within 6 tries on the old code. Its shrunk sample: a monthly bond whose Saturday 2018-02-03 coupon is paid Friday 2018-02-02 and settled that same Friday, which the old code credited to the buyer.
+- **Fix:** A flow reaches the buyer only if both its accrual end and its payment date are after settlement. Otherwise:
+  - its coupon is dropped and subtracted from accrued interest, exactly as for an ex-coupon trade (`exCoupon` is reported `true`);
+  - in `ACTUAL_PAYMENT` mode it has no payment offset.
+
+  This applies in every discount mode. A bond is still rejected when its redemption itself was paid on or before settlement, because nothing is left for the buyer.
+- **Tests:**
+  - `BondPricerTest` covers:
+    - a payment rolled onto settlement, giving a result identical to the equivalent ex-coupon bond in `SCHEDULED` mode, and pricing with a yield round trip in `ACTUAL_PAYMENT`;
+    - a payment strictly before a settlement inside the period;
+    - a payment the day after settlement, which stays with the buyer;
+    - an ex-coupon window plus a rolled payment, where the coupon is removed once, not twice;
+    - a redemption paid before settlement, rejected in both modes.
+  - `SettlementProperties` (10,000 tries) generates bonds across:
+    - all four business-day conventions for coupons and maturity;
+    - both calendars, the SEBI redemption rule and both ex-coupon types;
+    - stubs, EOM and 0–120-month tenors with odd days.
+
+    Settlement is placed on payment dates, the day before them, the day before accrual ends, the day before maturity, or anywhere in between. Every such bond prices in both modes, and no flow paid on or before settlement carries any amount.
+  - While being written, the property's own generator was wrong at first. It allowed a settlement after the final accrual date but before a Following-adjusted redemption payment. That bond has already matured for a buyer settling then, so the engine correctly rejects it. The generator now bounds settlement by both dates.
+- **Result:** the 100k stress run prices 100,000 of 100,000 with unchanged throughput (`docs/benchmarks.md`).
+

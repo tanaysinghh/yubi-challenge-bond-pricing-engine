@@ -69,7 +69,11 @@ Fully cold: no base images, no build cache, and no Maven repository. Measured on
 | Rebuild after a source change (dependency layer reused) | 33 s |
 | `./mvnw clean verify` on the host (Windows, OneDrive folder) | 29 s idle, 63 s under memory pressure |
 
-Build plus run comes to 178 s once the base images are present. Everything above about 40 s is download time, so on a 10 MB/s link the fully cold path, pulls included, should take roughly 1–1.5 minutes. That figure is estimated, not measured. The runtime image is 345 MB uncompressed. `docs/benchmarks.md` has the details.
+Two measurements, both on the same link of about 0.5 MB/s:
+- **Build plus run with base images present: 178 s** (175 s + 3 s). This is under the 3-minute target.
+- **Fully cold, pulls included: 666 s** (411 s + 77 s + 175 s + 3 s). This is over the target, and almost all of it is download time.
+
+**Estimate, not measured:** on a 10 MB/s link the fully cold path should take roughly 1–1.5 minutes. About 140 s of the measured build is downloading, and everything else takes about 40 s. The runtime image is 345 MB uncompressed. `docs/benchmarks.md` has the details.
 
 ## Architecture
 
@@ -199,11 +203,17 @@ The stress generator is deterministic for a given seed. Its output mixes:
    - effective duration and convexity by ±1bp bump-and-reprice, as a cross-check
 7. **Yield from clean price.** Newton-Raphson with the analytic derivative inside a shrinking bracket [−0.99, 10], falling back to bisection when a Newton step would leave the bracket. It stops when |Δy| ≤ 1e-20, after at most 200 iterations. An unattainable price returns `/problems/yield-not-found`.
 
+### Cash flows paid on or before settlement
+
+The buyer receives a flow only if its accrual date **and** its payment date both fall after settlement. A flow paid on or before settlement belongs to the seller in every discount mode. Preceding or Modified Following can roll a payment back onto or before settlement, which is how this happens.
+
+Such a flow is handled exactly like an ex-coupon trade: its coupon is dropped from the buyer's flows and subtracted from accrued interest, so accrued can be negative. If the redemption itself was paid on or before settlement, nothing remains for the buyer and the request fails with `invalid-bond-terms`.
+
 ### Discount dates: `SCHEDULED` (default) vs `ACTUAL_PAYMENT`
 - **`SCHEDULED`** discounts every flow to its unadjusted coupon date, which is the ICMA/SIFMA street convention. Quoted yields then do not move just because a coupon falls on a weekend, and regular periods are exactly one period apart, which keeps the fast path.
 - **`ACTUAL_PAYMENT`** discounts each flow to the date the money actually arrives. Each flow's factor is multiplied by `(1+y/f)^-offset`, where the offset runs from the accrual end to the payment date in coupon periods. A coupon paid on Monday instead of Saturday is worth slightly less at a positive yield.
 
-  This mode is closer to economic value. Its yields are not comparable with screen quotes, and a flow paid on or before settlement is rejected. It costs one extra `exp` for each flow whose payment date moved.
+  This mode is closer to economic value, but its yields are not comparable with screen quotes. It costs one extra `exp` for each flow whose payment date moved.
 
 ## API
 
@@ -302,6 +312,7 @@ curl -s localhost:8080/actuator/health
   - analytic duration ≈ bump-and-reprice;
   - par on a coupon date;
   - `ACTUAL_PAYMENT` invariants;
+  - every valid bond settling before maturity prices in both discount modes, across all business-day conventions, both calendars, stubs, ex-coupon windows and settlements placed on payment dates;
   - BigMath identities.
 - **API (MockMvc):** every endpoint, including malformed JSON, unknown fields, validation errors, unknown conventions, invalid terms, unattainable prices, batch limits and number-or-string input.
 - **Batch:** order preserved, failure isolation, parallel == sequential exactly, nearest-rank percentiles.
@@ -326,7 +337,7 @@ curl -s localhost:8080/actuator/health
 | 100k batch, parallel, cache on | 10.8 s, **9,230 bonds/s** |
 | 100k batch, parallel, cache off | 18.2 s (**cache speedup 1.68×**) |
 | 100k batch, sequential, cache on | 108.5 s (**parallel speedup 10.0×**) |
-| CLI end to end, 100k bonds, cold JVM, 1 GB heap | 14.8 s, 6,750 bonds/s, p50 1.54 ms, p99 25.6 ms per bond |
+| CLI end to end, 100k bonds, cold JVM, 1 GB heap | 14.8 s, 6,760 bonds/s, p50 1.53 ms, p99 26.1 ms per bond, 100,000/100,000 OK |
 
 `docs/benchmarks.md` has the environment details, the per-iteration data, the latency breakdown by slice, and why the cache only pays off under parallel load.
 

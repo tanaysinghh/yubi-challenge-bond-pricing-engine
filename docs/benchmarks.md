@@ -74,24 +74,24 @@ java -Xmx1g -jar target/bond-pricing-engine-0.1.0.jar --spring.profiles.active=c
 
 | | |
 |---|---|
-| Bonds | 100,000: 99,997 OK and 3 failed. Each failure is `invalid-bond-terms`: an `ACTUAL_PAYMENT` request whose next cash flow is paid on the settlement date after Preceding or Modified Following adjustment. That mode rejects such flows by design. Each failure is isolated to its own item |
-| End to end (read CSV, price, write 55 MB CSV and 90 MB JSON) | **14.8 s, 6,750 bonds/s** |
-| Pricing only, 24 threads | 13.1 s, 7,660 bonds/s |
-| Per-bond latency | **p50 1.54 ms, p99 25.6 ms**, max 330 ms |
+| Bonds | **100,000 OK, 0 failed.** The first run had 3 `invalid-bond-terms` failures: `ACTUAL_PAYMENT` requests whose next cash flow was rolled onto settlement. That was an engine bug, fixed in `AI_AUDIT_LOG.md` C13. Those three now price as ex-coupon trades |
+| End to end (read CSV, price, write 55 MB CSV and 90 MB JSON) | **14.8 s, 6,760 bonds/s** |
+| Pricing only, 24 threads | 13.1 s, 7,657 bonds/s |
+| Per-bond latency | **p50 1.53 ms, p99 26.1 ms**, max 389 ms |
 | Schedule cache | 98,000 hits, 2,000 misses |
 | Heap | 1 GB is enough, because input and output are streamed in chunks of 10,000 |
 
-This throughput is lower than JMH's 9,230 bonds/s because the CLI run starts with a cold JVM and includes I/O. The first 2,000 bonds have p50 5.0 ms and p99 220 ms while the JIT warms up; after row 20,000, p50 is 1.52 ms and p99 23.5 ms. Per-bond latency is measured while 24 threads share the cores, so it is higher than the single-thread JMH figures.
+This throughput is lower than JMH's 9,230 bonds/s because the CLI run starts with a cold JVM and includes I/O. The first 2,000 bonds have p50 4.7 ms and p99 228 ms while the JIT warms up; after row 20,000, p50 is 1.52 ms and p99 22.9 ms. Per-bond latency is measured while 24 threads share the cores, so it is higher than the single-thread JMH figures.
 
 Latency by slice, from `out/stress/results.csv`:
 
 | Slice | Count | p50 | p99 |
 |---|---|---|---|
-| PRICE | 50,077 | 0.79 ms | 15.4 ms |
-| YIELD | 49,923 | 2.27 ms | 31.5 ms |
-| MONTHLY frequency | 15,309 | 4.16 ms | 45.8 ms |
-| SCHEDULED discounting | 90,158 | 1.51 ms | 23.5 ms |
-| ACTUAL_PAYMENT discounting | 9,842 | 2.01 ms | 47.4 ms |
+| PRICE | 50,077 | 0.79 ms | 15.1 ms |
+| YIELD | 49,923 | 2.28 ms | 32.5 ms |
+| MONTHLY frequency | 15,309 | 4.12 ms | 47.9 ms |
+| SCHEDULED discounting | 90,158 | 1.50 ms | 23.9 ms |
+| ACTUAL_PAYMENT discounting | 9,842 | 2.01 ms | 47.2 ms |
 
 ### Before and after the ACTUAL_PAYMENT fix (`AI_AUDIT_LOG.md` C3)
 
@@ -116,6 +116,9 @@ The image was built fully cold: no base images, no build cache, no Maven reposit
 | &nbsp;&nbsp;`mvn dependency:go-offline` layer (network) | 136 s |
 | &nbsp;&nbsp;`mvn clean verify`: compile, 348 tests, package | 34 s |
 | `docker run` on the 50-bond sample | **3 s** |
+| **Build + run, base images present** | **178 s** |
+| **Fully cold, pulls included** | **666 s** |
+| Fully cold on a 10 MB/s link | about 60–90 s (**estimate, not measured**) |
 | Rebuild after a source change | 33 s |
 
 The 50-bond sample in the container: 287 ms end to end, p50 24 ms and p99 183 ms. That is entirely cold-JVM time, because 50 bonds is too few to warm the JIT.
