@@ -4,6 +4,7 @@ import com.yubi.bondengine.domain.Bond;
 import com.yubi.bondengine.domain.PricingResult;
 import com.yubi.bondengine.numeric.Precision;
 import com.yubi.bondengine.schedule.CashFlowScheduleGenerator;
+import com.yubi.bondengine.schedule.ScheduleProvider;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -14,7 +15,7 @@ public final class BondPricer {
     private static final BigDecimal TWO = BigDecimal.valueOf(2);
 
     private final PricingConventions conventions;
-    private final CashFlowScheduleGenerator generator;
+    private final ScheduleProvider schedules;
     private final YieldSolver solver;
 
     public BondPricer() {
@@ -25,15 +26,19 @@ public final class BondPricer {
         this(conventions, new CashFlowScheduleGenerator(), new YieldSolver());
     }
 
-    public BondPricer(PricingConventions conventions, CashFlowScheduleGenerator generator, YieldSolver solver) {
+    public BondPricer(PricingConventions conventions, ScheduleProvider schedules, YieldSolver solver) {
         this.conventions = Objects.requireNonNull(conventions, "conventions");
-        this.generator = Objects.requireNonNull(generator, "generator");
+        this.schedules = Objects.requireNonNull(schedules, "schedules");
         this.solver = Objects.requireNonNull(solver, "solver");
+    }
+
+    public PricingConventions conventions() {
+        return conventions;
     }
 
     public DiscountSchedule discountSchedule(Bond bond, LocalDate settlementDate) {
         Objects.requireNonNull(bond, "bond");
-        return DiscountSchedule.of(bond, generator.generate(bond), settlementDate, conventions);
+        return DiscountSchedule.of(bond, schedules.scheduleFor(bond), settlementDate, conventions);
     }
 
     public BigDecimal accruedInterest(Bond bond, LocalDate settlementDate) {

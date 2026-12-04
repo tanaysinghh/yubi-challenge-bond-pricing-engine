@@ -12,7 +12,12 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-public final class CashFlowScheduleGenerator {
+public final class CashFlowScheduleGenerator implements ScheduleProvider {
+
+    @Override
+    public List<CashFlow> scheduleFor(Bond bond) {
+        return generate(bond);
+    }
 
     public List<CashFlow> generate(Bond bond) {
         CouponCycle cycle = bond.couponCycle();
