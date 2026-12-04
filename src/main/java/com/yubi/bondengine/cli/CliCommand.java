@@ -13,6 +13,8 @@ import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystemException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.List;
@@ -52,9 +54,19 @@ public class CliCommand implements ApplicationRunner, ExitCodeGenerator {
             err.println("Input file not found: " + missing.getFile());
             exitCode = BAD_INPUT;
         } catch (IOException | IllegalArgumentException failure) {
-            err.println("Batch failed: " + failure.getMessage());
+            err.println(failureMessage(failure));
             exitCode = BAD_INPUT;
         }
+    }
+
+    static String failureMessage(Exception failure) {
+        if (failure instanceof FileSystemException fileFailure) {
+            String reason = fileFailure instanceof AccessDeniedException ? "permission denied"
+                    : fileFailure.getReason() != null ? fileFailure.getReason()
+                    : fileFailure.getClass().getSimpleName();
+            return "Batch failed: cannot access " + fileFailure.getFile() + " (" + reason + ")";
+        }
+        return "Batch failed: " + failure.getMessage();
     }
 
     private void price(ApplicationArguments arguments) throws IOException {
