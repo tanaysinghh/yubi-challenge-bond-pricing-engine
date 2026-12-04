@@ -75,23 +75,25 @@ java -Xmx1g -jar target/bond-pricing-engine-0.1.0.jar --spring.profiles.active=c
 | | |
 |---|---|
 | Bonds | **100,000 OK, 0 failed.** The first run had 3 `invalid-bond-terms` failures: `ACTUAL_PAYMENT` requests whose next cash flow was rolled onto settlement. That was an engine bug, fixed in `AI_AUDIT_LOG.md` C13. Those three now price as ex-coupon trades |
-| End to end (read CSV, price, write 55 MB CSV and 90 MB JSON) | **14.8 s, 6,760 bonds/s** |
-| Pricing only, 24 threads | 13.1 s, 7,657 bonds/s |
-| Per-bond latency | **p50 1.53 ms, p99 26.1 ms**, max 389 ms |
+| End to end (read CSV, price, write 55 MB CSV and 90 MB JSON) | **14.9 s, 6,726 bonds/s** |
+| Pricing only, 24 threads | 13.1 s, 7,652 bonds/s |
+| Per-bond latency | **p50 1.56 ms, p99 24.5 ms**, max 367 ms |
 | Schedule cache | 98,000 hits, 2,000 misses |
 | Heap | 1 GB is enough, because input and output are streamed in chunks of 10,000 |
 
-This throughput is lower than JMH's 9,230 bonds/s because the CLI run starts with a cold JVM and includes I/O. The first 2,000 bonds have p50 4.7 ms and p99 228 ms while the JIT warms up; after row 20,000, p50 is 1.52 ms and p99 22.9 ms. Per-bond latency is measured while 24 threads share the cores, so it is higher than the single-thread JMH figures.
+These figures are from the rerun at commit `e39acf6`, after the QuantLib parity fixes (C14, C15). The earlier run at `1624a09` measured 14.8 s, 6,760 bonds/s, p50 1.53 ms and p99 26.1 ms, so the fixes did not change performance beyond run-to-run noise.
+
+This throughput is lower than JMH's 9,230 bonds/s because the CLI run starts with a cold JVM and includes I/O. The first 2,000 bonds have p50 6.1 ms and p99 223 ms while the JIT warms up; after row 20,000, p50 is 1.54 ms and p99 21.9 ms. Per-bond latency is measured while 24 threads share the cores, so it is higher than the single-thread JMH figures.
 
 Latency by slice, from `out/stress/results.csv`:
 
 | Slice | Count | p50 | p99 |
 |---|---|---|---|
-| PRICE | 50,077 | 0.79 ms | 15.1 ms |
-| YIELD | 49,923 | 2.28 ms | 32.5 ms |
-| MONTHLY frequency | 15,309 | 4.12 ms | 47.9 ms |
-| SCHEDULED discounting | 90,158 | 1.50 ms | 23.9 ms |
-| ACTUAL_PAYMENT discounting | 9,842 | 2.01 ms | 47.2 ms |
+| PRICE | 50,077 | 0.80 ms | 13.8 ms |
+| YIELD | 49,923 | 2.29 ms | 29.8 ms |
+| MONTHLY frequency | 15,309 | 4.26 ms | 44.7 ms |
+| SCHEDULED discounting | 90,158 | 1.53 ms | 22.3 ms |
+| ACTUAL_PAYMENT discounting | 9,842 | 2.04 ms | 45.5 ms |
 
 ### Before and after the ACTUAL_PAYMENT fix (`AI_AUDIT_LOG.md` C3)
 
@@ -124,3 +126,45 @@ The image was built fully cold: no base images, no build cache, no Maven reposit
 The 50-bond sample in the container: 287 ms end to end, p50 24 ms and p99 183 ms. That is entirely cold-JVM time, because 50 bonds is too few to warm the JIT.
 
 The first Dockerfile took 505 s to build on the same connection. `AI_AUDIT_LOG.md` C12 explains the redesign.
+
+## Verified against QuantLib
+
+`QuantLibParityTest` runs in every `./mvnw verify`. It compares 500 bonds with QuantLib 1.44, from `tests/resources/quantlib/reference.csv`. To regenerate that file:
+
+```bash
+python -m venv .venv && .venv/bin/pip install -r tools/quantlib/requirements.txt
+.venv/bin/python tools/quantlib/generate_reference.py --count 500 --seed 20261206
+```
+
+| | |
+|---|---|
+| QuantLib | 1.44 (Python wheel), `FixedRateBond`, `BondFunctions` |
+| Bonds | 500, seed 20261206: every frequency; 30U/360, 30E/360, ACT/360, ACT/365F, ACT/ACT ICMA; short and long, first and last stubs; EOM; 5% zero-coupon; 1 month to 30 years; yields −1% to 30%; settlement uniform between issue and the last accrual date |
+| Shared conventions | Compounded at the coupon frequency, unadjusted dates on a weekends-only calendar, no ex-coupon period, compounding in the final period. The yield day counter is `ActualActual(ISMA)` for ACT bonds and the bond's own 30/360 variant for 30/360 bonds |
+| Yield from price | Our solver is given QuantLib's clean price and compared with QuantLib's `bondYield` at accuracy 1e-15 |
+
+| Metric | Tolerance | 478 bonds compared directly (max / mean / worst) | 13 bonds, 30/360 whole periods (max / mean) | 9 bonds, ICMA notional periods (max / mean) |
+|---|---|---|---|---|
+| Clean price per 100 | 1e-8 absolute | 3.77e-12 / 1.43e-13 / Q162 | 9.42e-13 / 1.99e-13 | 1.85e-13 / 4.85e-14 |
+| Dirty price per 100 | 1e-8 absolute | 3.82e-12 / 1.43e-13 / Q162 | 9.42e-13 / 1.98e-13 | 1.95e-13 / 4.63e-14 |
+| Accrued per 100 | 1e-8 absolute | 1.16e-14 / 5.19e-15 / Q314 | 1.00e-14 / 5.18e-15 | 1.06e-14 / 5.93e-15 |
+| Yield from clean price | 1e-10 absolute | 4.46e-15 / 3.68e-16 / Q134 | 2.73e-15 / 6.34e-16 | 1.34e-15 / 3.12e-16 |
+| Modified duration | 1e-8 relative | 8.25e-15 / 6.13e-16 / Q293 | 7.73e-15 / 1.12e-15 | 6.22e-16 / 2.80e-16 |
+| Convexity | 1e-8 relative | 1.19e-14 / 9.00e-16 / Q006 | 1.07e-14 / 1.59e-15 | 9.26e-16 / 4.62e-16 |
+
+All residuals are at double-precision level, and they come from QuantLib's side. This engine computes in 34-digit decimal.
+
+**Aligned conventions.** Twenty-two bonds use a convention on which QuantLib and this engine disagree. The generator flags a row only when the aligned value differs from plain QuantLib by more than 1e-9, and asserts it against the aligned value at the same tolerance. QuantLib's own day counters compute both aligned references:
+
+| Flag | Bonds | QuantLib | This engine (and the reference standard) | Aligned reference |
+|---|---|---|---|---|
+| `THIRTY_360_WHOLE_PERIODS` | 13 | Discounts on 30/360 year fractions: 31 Aug → 28 Feb = 178/180 of a period | Every regular period is exactly one (SIFMA, Excel `PRICE`); stubs are 30/360 days × f/360 | QuantLib cash flows and accrued, regular periods counted as one, stubs from QuantLib's 30/360 day counter |
+| `ICMA_NOTIONAL_PERIODS` | 9 | `ActualActual(ISMA)` rolls the notional period after a long final stub as `refEnd + n months`, dropping the cycle day | Notional periods follow the coupon cycle (ICMA Rule 251) | QuantLib `ActualActual(ISMA)` on each cycle notional period; ACT/ACT ICMA long stubs split at the cycle date |
+
+Against plain QuantLib, the same 22 bonds differ by at most 0.466 per 100 in clean price (Q048, a 30U/360 quarterly end-of-month bond with 16 years of February periods), 3.0e-3 in yield, 5.0e-3 in modified duration and 9.8e-3 in convexity. `target/quantlib-parity.txt` reports these raw deviations next to the asserted ones, and `target/quantlib-parity-details.csv` gives them per bond.
+
+**Bugs found.** On the first run, 100 of the 500 bonds were outside tolerance. The comparison found two engine bugs, both now fixed and pinned by `DiscountScheduleTest`:
+- settlement inside a long stub was interpolated linearly across the whole stub (`AI_AUDIT_LOG.md` C14);
+- 30/360 stubs were measured in actual days (C15).
+
+C16 records the harness mistakes made on the way.

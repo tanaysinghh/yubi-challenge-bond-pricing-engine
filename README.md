@@ -188,7 +188,9 @@ The stress generator is deterministic for a given seed. Its output mixes:
 2. **Accrued interest.** `AI = F·c·YF(s, S)`. Inside the ex-coupon window the coupon is dropped, so `AI = gross − coupon`, which is negative.
 3. **Discount times, in coupon periods.**
    - `t₁ = L₁·(1 − a)`, where `a = YF(s, S) / YF(s, e)` and L is the period's length in coupon periods (1 for a regular period);
-   - `t_k = t_{k−1} + L_k`.
+   - `t_k = t_{k−1} + L_k`;
+   - a stub's L follows ICMA notional periods for ACT day counts, and is the 30/360 day count × f/360 for 30/360 (SIFMA, Excel `ODDLPRICE`);
+   - when settlement falls inside a long stub, `t₁` is measured inside the notional period containing S, plus the rest of the stub.
 4. **Dirty price.**
    - compounding: `P = Σ CF_k·(1 + y/f)^(−t_k)`;
    - when only one flow remains (configurable): simple interest, `P = CF/(1 + y·t/f)`.
@@ -300,7 +302,7 @@ curl -s localhost:8080/actuator/health
 
 ## Tests
 
-`./mvnw clean verify` runs 348 tests in 29 s on an idle machine. The tests live in `tests/java`, with fixtures in `tests/resources`.
+`./mvnw clean verify` runs 362 tests in 33 s on an idle machine: 351, plus the 11 `heavy` properties at 1,000 tries. The tests live in `tests/java`, with fixtures in `tests/resources`.
 
 - **Known values:** 12 cases taken from textbook, Fabozzi, Excel documentation examples, closed forms and the SEBI circular. Each row names its source.
 - **jqwik properties** (10,000 tries, configured centrally in `pom.xml`):
@@ -317,6 +319,7 @@ curl -s localhost:8080/actuator/health
 - **API (MockMvc):** every endpoint, including malformed JSON, unknown fields, validation errors, unknown conventions, invalid terms, unattainable prices, batch limits and number-or-string input.
 - **Batch:** order preserved, failure isolation, parallel == sequential exactly, nearest-rank percentiles.
 - **Cache:** cached == uncached, hit statistics, scale-sensitive key, bound respected, and 16 threads × 2,000 lookups computing each key exactly once.
+- **QuantLib parity:** 500 generated bonds against QuantLib 1.44 (see below).
 - **CLI:** the sample file end to end (50 bonds, 46 OK, 4 expected failures, known values), chunked output equal to single-chunk output, malformed rows, an unknown header, stress-generator determinism, and the `cli` profile booting with no web server.
 
 `PricingProperties` is the most expensive class. At 10,000 tries it alone took 87 s, which pushed the build past 90 s, so it is tagged `heavy` and runs at 1,000 tries by default. To run it at 10,000:
@@ -324,6 +327,36 @@ curl -s localhost:8080/actuator/health
 ```bash
 ./mvnw clean verify -Pstress
 ```
+
+## Verified against QuantLib
+
+`QuantLibParityTest` prices 500 bonds from `tests/resources/quantlib/reference.csv` and compares six metrics with QuantLib 1.44.
+- `tools/quantlib/generate_reference.py` generates the file. It uses a fixed seed (20261206) and `requirements.txt` pins `QuantLib==1.44`. Python is not part of the build or the Docker image.
+- The bonds cover:
+  - every frequency;
+  - 30U/360, 30E/360, ACT/360, ACT/365F and ACT/ACT ICMA;
+  - all four stub types, EOM, settlement anywhere in a period, and 5% zero-coupon bonds;
+  - tenors up to 30 years and yields from −1% to 30%.
+- Both sides use the same conventions: compounding at the coupon frequency, unadjusted dates on a weekends-only calendar, no ex-coupon period, and compounding in the final period.
+
+| Metric | Tolerance | 478 bonds compared directly (max / mean) | 13 bonds, 30/360 whole periods (max) | 9 bonds, ICMA notional periods (max) |
+|---|---|---|---|---|
+| Clean price per 100 | 1e-8 absolute | 3.8e-12 / 1.4e-13 | 9.4e-13 | 1.9e-13 |
+| Dirty price per 100 | 1e-8 absolute | 3.8e-12 / 1.4e-13 | 9.4e-13 | 2.0e-13 |
+| Accrued per 100 | 1e-8 absolute | 1.2e-14 / 5.2e-15 | 1.0e-14 | 1.1e-14 |
+| Yield from clean price | 1e-10 absolute | 4.5e-15 / 3.7e-16 | 2.7e-15 | 1.3e-15 |
+| Modified duration | 1e-8 relative | 8.3e-15 / 6.1e-16 | 7.7e-15 | 6.2e-16 |
+| Convexity | 1e-8 relative | 1.2e-14 / 9.0e-16 | 1.1e-14 | 9.3e-16 |
+
+QuantLib and this engine use different conventions on two narrow cases. In each case the comparison is aligned with QuantLib's own day counters, and the tolerances do not change:
+- **30/360 whole periods (13 bonds).** QuantLib discounts with 30/360 year fractions, so a regular 31 Aug → 28 Feb period counts as 178/180 of a period. SIFMA, Excel `PRICE` and this engine count every regular period as exactly one.
+- **ICMA notional periods (9 bonds).** Beyond a long final stub, QuantLib's `ActualActual(ISMA)` extends the notional period by adding months to the reference end, which drops the bond's cycle day (28 Aug instead of 31 Aug). ICMA Rule 251, and this engine, follow the coupon cycle.
+
+Against plain QuantLib, those 22 bonds differ by up to 0.47 per 100 in price and 3.0e-3 in yield. The test prints that raw deviation too. `AI_AUDIT_LOG.md` C14–C16 covers:
+- the two engine bugs this comparison found: long stubs interpolated linearly, and 30/360 stubs measured in actual days;
+- how the convention alignment was settled.
+
+The report is written to `target/quantlib-parity.txt`. ACT/ACT SEBI is not in QuantLib, so the SEBI known values cover it instead.
 
 ## Benchmarks
 
@@ -337,7 +370,7 @@ curl -s localhost:8080/actuator/health
 | 100k batch, parallel, cache on | 10.8 s, **9,230 bonds/s** |
 | 100k batch, parallel, cache off | 18.2 s (**cache speedup 1.68×**) |
 | 100k batch, sequential, cache on | 108.5 s (**parallel speedup 10.0×**) |
-| CLI end to end, 100k bonds, cold JVM, 1 GB heap | 14.8 s, 6,760 bonds/s, p50 1.53 ms, p99 26.1 ms per bond, 100,000/100,000 OK |
+| CLI end to end, 100k bonds, cold JVM, 1 GB heap | 14.9 s, 6,726 bonds/s, p50 1.56 ms, p99 24.5 ms per bond, 100,000/100,000 OK |
 
 `docs/benchmarks.md` has the environment details, the per-iteration data, the latency breakdown by slice, and why the cache only pays off under parallel load.
 
