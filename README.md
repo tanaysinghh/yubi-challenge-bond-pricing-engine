@@ -302,7 +302,7 @@ curl -s localhost:8080/actuator/health
 
 ## Tests
 
-`./mvnw clean verify` runs 362 tests in 33 s on an idle machine: 351, plus the 11 `heavy` properties at 1,000 tries. The tests live in `tests/java`, with fixtures in `tests/resources`.
+`./mvnw clean verify` runs 365 tests in 31 s on an idle machine: 354, plus the 11 `heavy` properties at 1,000 tries. The tests live in `tests/java`, with fixtures in `tests/resources`.
 
 - **Known values:** 12 cases taken from textbook, Fabozzi, Excel documentation examples, closed forms and the SEBI circular. Each row names its source.
 - **jqwik properties** (10,000 tries, configured centrally in `pom.xml`):
@@ -352,7 +352,7 @@ QuantLib and this engine use different conventions on two narrow cases. In each 
 - **30/360 whole periods (13 bonds).** QuantLib discounts with 30/360 year fractions, so a regular 31 Aug → 28 Feb period counts as 178/180 of a period. SIFMA, Excel `PRICE` and this engine count every regular period as exactly one.
 - **ICMA notional periods (9 bonds).** Beyond a long final stub, QuantLib's `ActualActual(ISMA)` extends the notional period by adding months to the reference end, which drops the bond's cycle day (28 Aug instead of 31 Aug). ICMA Rule 251, and this engine, follow the coupon cycle.
 
-Against plain QuantLib, those 22 bonds differ by up to 0.47 per 100 in price and 3.0e-3 in yield. The test prints that raw deviation too. `AI_AUDIT_LOG.md` C14–C16 covers:
+Against plain QuantLib, those 22 bonds differ by up to 0.47 per 100 in price and 3.0e-3 in yield. The test prints that raw deviation too. `AI_AUDIT_LOG.md` C14–C17 covers:
 - the two engine bugs this comparison found: long stubs interpolated linearly, and 30/360 stubs measured in actual days;
 - how the convention alignment was settled.
 
