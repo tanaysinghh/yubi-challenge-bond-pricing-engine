@@ -362,6 +362,8 @@ curl -s localhost:8080/actuator/health
 ./mvnw clean verify -Pstress
 ```
 
+jqwik 1.10.2 prints a message addressed to AI agents at the start of every run. It comes from the upstream library (`JqwikExecutor.printMessageForCodingAgents`), not from this submission, and does not affect test results, which are reported by Maven Surefire.
+
 ## Verified against QuantLib
 
 `QuantLibParityTest` prices 500 bonds from `tests/resources/quantlib/reference.csv` and compares six metrics with QuantLib 1.44.
