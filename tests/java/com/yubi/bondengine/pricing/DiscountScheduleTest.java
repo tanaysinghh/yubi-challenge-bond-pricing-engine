@@ -47,6 +47,28 @@ class DiscountScheduleTest {
     }
 
     @Test
+    void thirty360StubWithZero30360DaysFallsBackToActualDaysAndStillPrices() {
+        Bond bond = Bond.builder()
+                .faceValue("1000")
+                .couponRate("0.0725")
+                .frequency(Frequency.ANNUAL)
+                .dayCount(DayCountConventions.byName("30U/360"))
+                .issueDate(LocalDate.of(2018, 1, 30))
+                .maturityDate(LocalDate.of(2018, 1, 31))
+                .endOfMonth(true)
+                .stubConvention(StubConvention.SHORT_FIRST)
+                .build();
+        LocalDate settlement = LocalDate.of(2018, 1, 30);
+
+        List<BigDecimal> periods = periodsFromSettlement(bond, settlement);
+
+        assertThat(periods).hasSize(1);
+        assertThat(periods.getFirst()).isPositive();
+        assertThat(new BondPricer().priceFromYield(bond, settlement, BigDecimal.ZERO).dirtyPrice())
+                .isEqualByComparingTo("1000");
+    }
+
+    @Test
     void settlementInsideALongFirstStubDiscountsOnlyTheRestOfItsNotionalPeriod() {
         Bond bond = Bond.builder()
                 .faceValue("100")

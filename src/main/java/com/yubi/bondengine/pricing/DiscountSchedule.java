@@ -245,8 +245,10 @@ public final class DiscountSchedule implements PriceFunction {
 
     private static BigDecimal couponPeriods(Bond bond, CouponCycle cycle, LocalDate start, LocalDate end) {
         if (bond.dayCount().measuresIrregularPeriodsInOwnDays() && !cycle.isRegularPeriod(start, end)) {
-            return Precision.multiply(bond.dayCount().yearFraction(AccrualPeriod.of(start, end, cycle)),
-                    BigDecimal.valueOf(bond.frequency().paymentsPerYear()));
+            BigDecimal ownDays = bond.dayCount().yearFraction(AccrualPeriod.of(start, end, cycle));
+            if (ownDays.signum() > 0) {
+                return Precision.multiply(ownDays, BigDecimal.valueOf(bond.frequency().paymentsPerYear()));
+            }
         }
         return cycle.couponPeriodsBetween(start, end);
     }
