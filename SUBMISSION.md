@@ -18,13 +18,13 @@ A user submits a bond (or the Indian preset), settlement date, and yield or clea
 
 ## 3. User Interface Design
 
-Two interfaces, no UI required: a REST API (`POST /api/v1/price`, `/yield`, `/batch`; `GET /api/v1/conventions`; RFC 7807 errors; decimals as strings) and a streaming CSV/JSON CLI (`make run` prices the sample in Docker). A UI can later wrap the API.
+A REST API (`POST /api/v1/price`, `/yield`, `/batch`; `GET /api/v1/conventions`; RFC 7807 errors; decimals as strings), a streaming CSV/JSON CLI (`make run` prices the sample in Docker), plus an opt-in React page (`make serve`): results, cash flows, price-yield curve, inline errors.
 
 ## 4. System Architecture & Technical Approach
 
 Dirty price `P = Σ CFₖ(1 + y/f)^(−tₖ)`, with `tₖ` in coupon periods over ICMA notional periods; 30/360 stubs count 30/360 days. Yield: Newton-Raphson with analytic derivative, bisection fallback in a shrinking bracket, to |Δy| ≤ 1e-20.
 
-Day counts, calendars and business-day rules are strategies. The Indian preset follows SEBI circular CIR/IMD/DF-1/122/2016: a 366-day basis for years containing 29 February, Following coupons without extra interest, Preceding redemption accruing to that date, and a 15-day record date.
+Day counts, calendars and business-day rules are strategies. The Indian preset follows SEBI circular CIR/IMD/DF-1/122/2016: a 366-day basis for years containing 29 February, Following coupons without extra interest, Preceding redemption accruing to it, and a 15-day record date.
 
 ## 5. Invariants, Concurrency & Edge Conditions
 
