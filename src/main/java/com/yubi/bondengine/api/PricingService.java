@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 
 public final class PricingService {
 
@@ -51,6 +52,10 @@ public final class PricingService {
 
     public BatchRun<PricingResponseDto> run(List<BatchItemDto> items) {
         return engine.parallel(items, item -> price(item, false));
+    }
+
+    public <I> BatchRun<PricingResponseDto> run(List<I> inputs, Function<? super I, BatchItemDto> toItem) {
+        return engine.parallel(inputs, input -> price(toItem.apply(input), false));
     }
 
     public BatchResponseDto batch(List<BatchItemDto> items) {

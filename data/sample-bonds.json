@@ -1,0 +1,45 @@
+{
+  "items": [
+    {
+      "id": "J01-sebi-circular-price",
+      "operation": "PRICE",
+      "bond": {"preset": "INDIAN_CORPORATE", "faceValue": "1000000", "couponRate": "0.0895",
+               "issueDate": "2013-11-13", "maturityDate": "2018-11-13"},
+      "settlementDate": "2016-01-15",
+      "yield": "0.09"
+    },
+    {
+      "id": "J02-sebi-circular-yield",
+      "operation": "YIELD",
+      "bond": {"preset": "INDIAN_CORPORATE", "faceValue": 1000000, "couponRate": 0.0895,
+               "issueDate": "2013-11-13", "maturityDate": "2018-11-13"},
+      "settlementDate": "2016-01-15",
+      "cleanPrice": 99.25
+    },
+    {
+      "id": "J03-generic-actual-payment",
+      "operation": "PRICE",
+      "bond": {"faceValue": "1000", "couponRate": "0.08", "frequency": "ANNUAL", "dayCount": "ACT/ACT ICMA",
+               "issueDate": "2025-03-15", "maturityDate": "2027-03-15"},
+      "settlementDate": "2025-03-15",
+      "yield": "0.07",
+      "pricing": {"discountDateMode": "ACTUAL_PAYMENT"}
+    },
+    {
+      "id": "J04-trade-date",
+      "operation": "YIELD",
+      "bond": {"faceValue": "100", "couponRate": "0.0575", "frequency": 2, "dayCount": "30U/360",
+               "issueDate": "2007-11-15", "maturityDate": "2016-11-15", "settlementLagDays": 0},
+      "tradeDate": "2008-02-15",
+      "cleanPrice": "95.04287"
+    },
+    {
+      "id": "J05-invalid-calendar",
+      "operation": "PRICE",
+      "bond": {"faceValue": "1000", "couponRate": "0.05", "calendar": "TOKYO",
+               "issueDate": "2024-01-15", "maturityDate": "2029-01-15"},
+      "settlementDate": "2025-03-01",
+      "yield": "0.05"
+    }
+  ]
+}

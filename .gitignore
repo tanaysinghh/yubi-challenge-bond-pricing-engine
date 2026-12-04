@@ -21,3 +21,5 @@ bin/
 
 .DS_Store
 Thumbs.db
+
+data/stress-bonds.csv
