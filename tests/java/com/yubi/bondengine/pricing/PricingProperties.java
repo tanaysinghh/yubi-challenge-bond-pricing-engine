@@ -1,5 +1,6 @@
 package com.yubi.bondengine.pricing;
 
+import com.yubi.bondengine.calendar.BusinessDayConvention;
 import com.yubi.bondengine.daycount.DayCountConvention;
 import com.yubi.bondengine.daycount.DayCountConventions;
 import com.yubi.bondengine.domain.Bond;
@@ -44,6 +45,9 @@ class PricingProperties {
 
     private record ParScenario(Bond bond, LocalDate settlement) {
     }
+
+    private final BondPricer actualPayment =
+            new BondPricer(PricingConventions.DEFAULT.withDiscountDateMode(DiscountDateMode.ACTUAL_PAYMENT));
 
     private BondPricer pricer(Scenario scenario) {
         return scenario.simpleFinalPeriod() ? simpleFinalPeriod : compoundedFinalPeriod;
@@ -208,5 +212,39 @@ class PricingProperties {
         assertThat(result.macaulayDuration())
                 .isLessThanOrEqualTo(schedule.yearsToFinalCashFlow().add(new BigDecimal("1e-25")));
         assertThat(Precision.subtract(result.dirtyPrice(), schedule.price(scenario.yield()))).isZero();
+    }
+
+    @Property
+    void actualPaymentDiscountingRoundTripsTheYield(@ForAll("scenarios") Scenario scenario) {
+        PricingResult priced = actualPayment.priceFromYield(scenario.bond(), scenario.settlement(), scenario.yield());
+
+        PricingResult solved = actualPayment.priceFromCleanPrice(
+                scenario.bond(), scenario.settlement(), priced.cleanPrice(), PriceBasis.AMOUNT);
+
+        assertThat(solved.yieldToMaturity()).isCloseTo(scenario.yield(), within(YIELD_ROUND_TRIP_TOLERANCE));
+    }
+
+    @Property
+    void actualPaymentEqualsScheduledWhenNoPaymentDateMoves(@ForAll("scenarios") Scenario scenario) {
+        Bond b = scenario.bond();
+        Bond unadjusted = new Bond(b.faceValue(), b.couponRate(), b.frequency(), b.issueDate(), b.maturityDate(),
+                b.dayCount(), BusinessDayConvention.UNADJUSTED, BusinessDayConvention.UNADJUSTED, b.calendar(),
+                b.endOfMonth(), b.settlementLagDays(), b.stubConvention(), b.exCouponDays(), b.exCouponDayType(),
+                false);
+
+        PricingResult scheduled = simpleFinalPeriod.priceFromYield(unadjusted, scenario.settlement(), scenario.yield());
+        PricingResult paid = actualPayment.priceFromYield(unadjusted, scenario.settlement(), scenario.yield());
+
+        assertThat(paid).isEqualTo(scheduled);
+    }
+
+    @Property
+    void payingLaterUnderFollowingNeverRaisesThePriceAtPositiveYields(@ForAll("scenarios") Scenario scenario) {
+        Assume.that(scenario.yield().signum() > 0);
+
+        PricingResult scheduled = simpleFinalPeriod.priceFromYield(scenario.bond(), scenario.settlement(), scenario.yield());
+        PricingResult paid = actualPayment.priceFromYield(scenario.bond(), scenario.settlement(), scenario.yield());
+
+        assertThat(paid.dirtyPrice()).isLessThanOrEqualTo(scheduled.dirtyPrice());
     }
 }

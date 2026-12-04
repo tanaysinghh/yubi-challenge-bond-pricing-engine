@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
@@ -23,19 +24,22 @@ public final class DiscountSchedule implements PriceFunction {
     private final List<BigDecimal> amounts;
     private final List<BigDecimal> periodsFromSettlement;
     private final List<BigDecimal> periodLengths;
+    private final List<BigDecimal> paymentOffsets;
     private final BigDecimal accruedInterest;
     private final boolean exCoupon;
     private final BigDecimal paymentsPerYear;
     private final boolean simpleInterest;
 
     private DiscountSchedule(LocalDate settlementDate, List<CashFlow> cashFlows, List<BigDecimal> periodsFromSettlement,
-                             List<BigDecimal> periodLengths, BigDecimal accruedInterest, boolean exCoupon,
-                             int paymentsPerYear, boolean simpleInterest) {
+                             List<BigDecimal> periodLengths, List<BigDecimal> paymentOffsets,
+                             BigDecimal accruedInterest, boolean exCoupon, int paymentsPerYear,
+                             boolean simpleInterest) {
         this.settlementDate = settlementDate;
         this.cashFlows = List.copyOf(cashFlows);
         this.amounts = cashFlows.stream().map(CashFlow::totalAmount).toList();
         this.periodsFromSettlement = List.copyOf(periodsFromSettlement);
         this.periodLengths = List.copyOf(periodLengths);
+        this.paymentOffsets = List.copyOf(paymentOffsets);
         this.accruedInterest = accruedInterest;
         this.exCoupon = exCoupon;
         this.paymentsPerYear = BigDecimal.valueOf(paymentsPerYear);
@@ -78,17 +82,17 @@ public final class DiscountSchedule implements PriceFunction {
             times.add(time);
             lengths.add(length);
         }
-        if (conventions.discountDateMode() == DiscountDateMode.ACTUAL_PAYMENT) {
-            shiftToPaymentDates(remaining, times, lengths, cycle, settlementDate);
-        }
+        List<BigDecimal> offsets = conventions.discountDateMode() == DiscountDateMode.ACTUAL_PAYMENT
+                ? shiftToPaymentDates(remaining, times, cycle, settlementDate)
+                : Collections.nCopies(remaining.size(), BigDecimal.ZERO);
         boolean simple = conventions.simpleInterestInFinalPeriod() && remaining.size() == 1;
-        return new DiscountSchedule(settlementDate, remaining, times, lengths, accrued, exCoupon,
+        return new DiscountSchedule(settlementDate, remaining, times, lengths, offsets, accrued, exCoupon,
                 bond.frequency().paymentsPerYear(), simple);
     }
 
-    private static void shiftToPaymentDates(List<CashFlow> flows, List<BigDecimal> times, List<BigDecimal> lengths,
-                                            CouponCycle cycle, LocalDate settlementDate) {
-        BigDecimal previous = BigDecimal.ZERO;
+    private static List<BigDecimal> shiftToPaymentDates(List<CashFlow> flows, List<BigDecimal> times,
+                                                        CouponCycle cycle, LocalDate settlementDate) {
+        List<BigDecimal> offsets = new ArrayList<>(flows.size());
         for (int i = 0; i < flows.size(); i++) {
             CashFlow flow = flows.get(i);
             if (!flow.paymentDate().isAfter(settlementDate)) {
@@ -96,12 +100,11 @@ public final class DiscountSchedule implements PriceFunction {
                         + " is paid on " + flow.paymentDate() + ", not after settlement " + settlementDate
                         + "; discount to scheduled dates instead");
             }
-            BigDecimal shifted = Precision.add(times.get(i),
-                    signedPeriodsBetween(cycle, flow.accrualEndDate(), flow.paymentDate()));
-            times.set(i, shifted);
-            lengths.set(i, Precision.subtract(shifted, previous));
-            previous = shifted;
+            BigDecimal offset = signedPeriodsBetween(cycle, flow.accrualEndDate(), flow.paymentDate());
+            offsets.add(offset);
+            times.set(i, Precision.add(times.get(i), offset));
         }
+        return offsets;
     }
 
     private static BigDecimal signedPeriodsBetween(CouponCycle cycle, LocalDate from, LocalDate to) {
@@ -178,8 +181,12 @@ public final class DiscountSchedule implements PriceFunction {
             discountFactor = step.compareTo(BigDecimal.ONE) == 0
                     ? Precision.multiply(discountFactor, inverseBase)
                     : Precision.multiply(discountFactor, BigMath.exp(Precision.multiply(step, logBase).negate()));
+            BigDecimal offset = paymentOffsets.get(i);
+            BigDecimal paymentDiscountFactor = offset.signum() == 0
+                    ? discountFactor
+                    : Precision.multiply(discountFactor, BigMath.exp(Precision.multiply(offset, logBase).negate()));
             BigDecimal time = periodsFromSettlement.get(i);
-            BigDecimal presentValue = Precision.multiply(amounts.get(i), discountFactor);
+            BigDecimal presentValue = Precision.multiply(amounts.get(i), paymentDiscountFactor);
             price = Precision.add(price, presentValue);
             timeWeighted = Precision.add(timeWeighted, Precision.multiply(presentValue, time));
             curvatureWeighted = Precision.add(curvatureWeighted,
