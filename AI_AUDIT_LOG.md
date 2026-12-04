@@ -263,3 +263,38 @@ Each entry has the same fields: **what was wrong / ambiguous**, **how it was dia
   - While being written, the property's own generator was wrong at first. It allowed a settlement after the final accrual date but before a Following-adjusted redemption payment. That bond has already matured for a buyer settling then, so the engine correctly rejects it. The generator now bounds settlement by both dates.
 - **Result:** the 100k stress run prices 100,000 of 100,000 with unchanged throughput (`docs/benchmarks.md`).
 
+
+## Phase 4: QuantLib parity
+
+The first run of `QuantLibParityTest` (500 bonds, QuantLib 1.44, tolerances 1e-8 per 100 on price and 1e-10 on yield) put 100 bonds outside tolerance: 88 with 30/360 and 12 with ACT day counts. Accrued interest already agreed to 1.2e-14 on every bond, which narrowed the search to discount time. Two causes were bugs in the engine and two were genuine convention differences.
+
+### C14. Settlement inside a long stub was interpolated linearly across the whole stub
+- **Wrong:** For the current period, discount time was `L·(1 − a)`, where `L` is the stub's length in coupon periods and `a` the elapsed day-count share of the whole stub. For a long stub that spans two notional periods, this spreads the elapsed time evenly across both, although ICMA measures each notional period separately. For ACT/ACT ICMA the two coincide, which is why the known-value tests never caught it. For ACT/365F and ACT/360 they do not, because `a` is a ratio of actual days over the whole stub.
+- **Diagnosed:** QuantLib disagreed on long-stub bonds settling inside the stub. Splitting the stub at the cycle date reproduced QuantLib's time exactly.
+- **Fix:** `DiscountSchedule.periodsRemaining` measures the remaining share inside the notional period that contains settlement, and adds the rest of the stub after it.
+- **Test:** `DiscountScheduleTest.settlementInsideALongFirstStubDiscountsOnlyTheRestOfItsNotionalPeriod`. It covers an ACT/365F long first stub settled halfway through its second notional period. The expected discount times are exactly 0.5 and 1.5. The old code gives 0.504.
+
+### C15. 30/360 stubs were measured in actual-day ICMA geometry
+- **Wrong:** Every irregular period's length in coupon periods came from `CouponCycle.couponPeriodsBetween`, which measures actual days against the notional period. That is right for ACT/ACT ICMA. For 30/360 bonds, SIFMA, Excel `ODDLPRICE`/`ODDFPRICE` and QuantLib all measure a stub as its 30/360 day count over 360/f. I had applied one geometry to all day counts.
+- **Diagnosed:** 75 of the 88 30/360 failures had a stub, and the error grew with the gap between actual days and 30/360 days.
+- **Fix:** `DayCountConvention.measuresIrregularPeriodsInOwnDays()` is true for the 30/360 family. `DiscountSchedule.couponPeriods` then uses the day count's own year fraction × f for irregular periods. Regular periods are still exactly one.
+- **Test:** `DiscountScheduleTest.thirty360ShortFinalStubIsMeasuredIn30360DaysNotActualDays`. The bond is a 30U/360 semi-annual with a 15 Jan to 15 Mar short final stub. That stub is 60/180 = 1/3 of a period, where actual-day geometry gives 59/181.
+
+### C16. Flaws in my own parity harness, and the two conventions left after the fixes
+After C14 and C15, 22 bonds still disagreed. I made several mistakes before handling them correctly:
+- **Dropped redemption:** I built a custom QuantLib leg with the `Bond(settlementDays, calendar, faceAmount, maturity, issue, leg)` constructor, which silently omits the redemption. Four bonds were off by about 50 per 100 before I saw it. The generator now uses the `Bond(settlementDays, calendar, issue, coupons)` constructor, which adds it.
+- **A loose bound in place of an explanation:** My first way to handle the remaining bonds was a second, looser "known difference" bound of 0.1 per 100. That is a tolerance loosened per row, which the brief forbids. It was also wrong about the size: the worst bond differs by 0.47. I removed it.
+- **A grouping that hid failures:** I flagged rows by predicting the difference instead of measuring it. One combined section of 20 flagged bonds masked seven ACT long-final failures, because the 30/360 rows dominated the maxima. I only found them once each convention had its own section.
+- **What was wrong:** I first assumed that custom reference periods would align QuantLib's ACT long-final stubs. They cannot, because the difference is inside QuantLib's day counter, not in the coupon's reference dates.
+
+The two genuine convention differences are aligned by one comparison setting each. QuantLib's own day counters compute both sides:
+- **`THIRTY_360_WHOLE_PERIODS` (13 bonds):**
+  - QuantLib discounts on 30/360 year fractions, so a regular period such as 31 Aug → 28 Feb counts 178/180 of a period.
+  - SIFMA and Excel `PRICE` count every regular period as exactly one, and so does this engine.
+  - Aligned reference: QuantLib's cash flows and accrued interest, with regular periods counted as one and stubs measured by QuantLib's 30/360 day counter.
+- **`ICMA_NOTIONAL_PERIODS` (9 bonds):**
+  - Beyond a long final stub, QuantLib's `ActualActual(ISMA)` extends the notional period as `referenceEnd + n months`, which drops the bond's cycle day. For example, an end-of-month bond gets 28 Aug instead of 31 Aug.
+  - ICMA Rule 251, and this engine, take notional periods from the bond's coupon cycle.
+  - Aligned reference: QuantLib's `ActualActual(ISMA)` evaluated on each cycle notional period, with ACT/ACT ICMA long stubs split at the cycle date for the coupon amount.
+
+A row is flagged only when the aligned value and plain QuantLib differ by more than 1e-9, and it is then compared with the aligned value at the same tolerances. On the other 478 bonds the aligned computation reproduces plain QuantLib. That gives an independent check that the alignment changes nothing else. The report also prints each flagged bond's raw deviation from plain QuantLib, so the size of each convention difference stays visible.
