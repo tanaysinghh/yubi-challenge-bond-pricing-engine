@@ -71,7 +71,7 @@ Two cold builds, with no build cache and no Maven repository, on the same machin
 | `docker run` on the sample (50 bonds, JVM start included) | **3 s** | not timed |
 | Rebuild after a source change (dependency layer reused) | 33 s | 42 s (median of 4) |
 
-Run 1 was made before Phase 4 added tests, so its suite was smaller; run 2 ran the current 365 tests. On the host, `./mvnw clean verify` (365 tests, Windows, OneDrive folder) takes 31 s on an idle machine and 60 s while Docker Desktop is running.
+Run 1 was made before Phase 4 added tests, so its suite was smaller; run 2 ran 365. The suite now has 368 tests. On the host, `./mvnw clean verify` (368 tests, Windows, OneDrive folder) takes 31 s on an idle machine and 60 s while Docker Desktop is running.
 
 Run 1, the faster link:
 - **Build plus run with base images present: 178 s** (175 s + 3 s). This is under the 3-minute target.
@@ -336,7 +336,7 @@ curl -s localhost:8080/actuator/health
 
 ## Tests
 
-`./mvnw clean verify` runs 365 tests in 31 s on an idle machine: 354, plus the 11 `heavy` properties at 1,000 tries. The tests live in `tests/java`, with fixtures in `tests/resources`.
+`./mvnw clean verify` runs 368 tests in 31 s on an idle machine: 357, plus the 11 `heavy` properties at 1,000 tries. The tests live in `tests/java`, with fixtures in `tests/resources`.
 
 - **Known values:** 12 cases taken from textbook, Fabozzi, Excel documentation examples, closed forms and the SEBI circular. Each row names its source.
 - **jqwik properties** (10,000 tries, configured centrally in `pom.xml`):

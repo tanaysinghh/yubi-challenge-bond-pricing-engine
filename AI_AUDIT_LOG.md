@@ -201,7 +201,7 @@ Each entry has the same fields: **what was wrong / ambiguous**, **how it was dia
   | Pull the JDK and JRE base images | ~299 s |
   | `apt-get update` + `unzip` | 38 s |
   | Wrapper download of Maven + dependency resolution | ~105 s |
-  | Compile + tests (348 then; 365 now) | ~30 s |
+  | Compile + tests (348 then; 368 now) | ~30 s |
   | Package | ~16 s |
   | **Build total** | **505 s** |
   | Run on the sample | 3 s |
@@ -226,7 +226,7 @@ Each entry has the same fields: **what was wrong / ambiguous**, **how it was dia
   | Base image pulls | ~299 s | 488 s (411 + 77) |
   | `apt` | 38 s | — |
   | Maven + dependency resolution | ~105 s | 136 s (`go-offline` layer) |
-  | Compile + tests (348 then; 365 now) + package | ~46 s | 34 s |
+  | Compile + tests (348 then; 368 now) + package | ~46 s | 34 s |
   | **`docker build` with base images present** | **~206 s** | **175 s** |
   | Run on the sample | 3 s | 3 s |
   | Rebuild after a source change | full rebuild | 33 s |
@@ -321,7 +321,7 @@ A row is flagged only when the aligned value and plain QuantLib differ by more t
 ## Fresh-clone check
 
 ### C20. `make run` lost its output mount under Git Bash on Windows, and the CLI hid the cause
-- **Found by:** cloning the repo from GitHub into a temp folder and running the `make run` recipe there. The clone matched the working copy exactly: the same 162 tracked files with identical contents, LF everywhere except `mvnw.cmd` (CRLF by `.gitattributes`), no absolute paths, and no dependency on ignored files. The no-cache image build passed all 365 tests.
+- **Found by:** cloning the repo from GitHub into a temp folder and running the `make run` recipe there. The clone matched the working copy exactly: the same 162 tracked files with identical contents, LF everywhere except `mvnw.cmd` (CRLF by `.gitattributes`), no absolute paths, and no dependency on ignored files. The no-cache image build passed all 365 tests of the suite at that point.
 - **Wrong:**
   - The recipe mounted `-v "$(CURDIR)/out:/app/out"`. Git Bash rewrites a `host:container` argument as a Windows path list, so the bind mount silently did not happen. The container then ran as the host uid (197609) against the image's own `/app/out`, which belongs to user 10001, and exited 2.
   - The same thing happened from the project folder; the `out/` files there were stale results from an earlier run, which hid it. On Linux and macOS the recipe works as written.
