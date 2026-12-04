@@ -1,7 +1,6 @@
 package com.yubi.bondengine.batch;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -12,6 +11,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Function;
 
 public final class BatchPricingEngine implements AutoCloseable {
@@ -58,14 +58,13 @@ public final class BatchPricingEngine implements AutoCloseable {
             return sequential(inputs, work);
         }
         long start = System.nanoTime();
-        @SuppressWarnings("unchecked")
-        BatchOutcome<R>[] outcomes = new BatchOutcome[inputs.size()];
+        AtomicReferenceArray<BatchOutcome<R>> outcomes = new AtomicReferenceArray<>(inputs.size());
         AtomicInteger cursor = new AtomicInteger();
         AtomicBoolean cancelled = new AtomicBoolean();
         Runnable worker = () -> {
-            for (int i = cursor.getAndIncrement(); i < outcomes.length && !cancelled.get();
+            for (int i = cursor.getAndIncrement(); i < outcomes.length() && !cancelled.get();
                  i = cursor.getAndIncrement()) {
-                outcomes[i] = execute(i, inputs.get(i), work);
+                outcomes.set(i, execute(i, inputs.get(i), work));
             }
         };
         List<Future<?>> futures = new ArrayList<>(workers);
@@ -85,7 +84,11 @@ public final class BatchPricingEngine implements AutoCloseable {
             cancelled.set(true);
             throw new IllegalStateException("Batch worker failed", failed.getCause());
         }
-        return new BatchRun<>(Arrays.asList(outcomes), System.nanoTime() - start, workers);
+        List<BatchOutcome<R>> ordered = new ArrayList<>(outcomes.length());
+        for (int i = 0; i < outcomes.length(); i++) {
+            ordered.add(outcomes.get(i));
+        }
+        return new BatchRun<>(ordered, System.nanoTime() - start, workers);
     }
 
     private static <I, R> BatchOutcome<R> execute(int index, I input, Function<? super I, ? extends R> work) {

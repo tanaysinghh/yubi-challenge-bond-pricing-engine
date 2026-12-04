@@ -1,6 +1,10 @@
 package com.yubi.bondengine.calendar;
 
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.SortedSet;
+import java.util.TreeSet;
 
 public final class HolidayCalendars {
 
@@ -8,11 +12,31 @@ public final class HolidayCalendars {
 
     static final String NSE_RESOURCE = "calendars/nse.csv";
 
+    private static final Map<String, List<String>> ALIASES = Map.of(
+            "WEEKENDS", List.of("WEEKENDS", "WEEKEND", "NONE"),
+            "NSE", List.of("NSE", "INDIA", "IN"));
+
     private HolidayCalendars() {
     }
 
     public static HolidayCalendar nse() {
         return NseHolder.INSTANCE;
+    }
+
+    public static List<HolidayCalendar> all() {
+        return List.of(WEEKENDS, nse());
+    }
+
+    public static List<String> aliases(HolidayCalendar calendar) {
+        return ALIASES.getOrDefault(calendar.name(), List.of(calendar.name()));
+    }
+
+    public static SortedSet<Integer> holidayYears(HolidayCalendar calendar) {
+        SortedSet<Integer> years = new TreeSet<>();
+        if (calendar instanceof HolidayListCalendar list) {
+            list.holidays().forEach(date -> years.add(date.getYear()));
+        }
+        return years;
     }
 
     public static HolidayCalendar byName(String name) {
