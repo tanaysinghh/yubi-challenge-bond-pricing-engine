@@ -8,7 +8,7 @@ MVNW ?= ./mvnw
 
 run: image
 	mkdir -p out
-	docker run --rm --user "$$(id -u):$$(id -g)" -v "$(CURDIR)/out:/app/out" $(IMAGE)
+	docker run --rm --user "$$(id -u):$$(id -g)" --mount "type=bind,source=$(CURDIR)/out,target=/app/out" $(IMAGE)
 
 image:
 	docker build -t $(IMAGE) .
