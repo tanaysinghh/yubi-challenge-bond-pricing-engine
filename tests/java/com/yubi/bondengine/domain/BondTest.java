@@ -29,7 +29,8 @@ class BondTest {
         assertThat(bond.dayCount()).isSameAs(DayCountConventions.ACT_ACT_ICMA);
         assertThat(bond.couponBusinessDayConvention()).isEqualTo(BusinessDayConvention.FOLLOWING);
         assertThat(bond.maturityBusinessDayConvention()).isEqualTo(BusinessDayConvention.FOLLOWING);
-        assertThat(bond.exCouponBusinessDays()).isZero();
+        assertThat(bond.exCouponDays()).isZero();
+        assertThat(bond.exCouponDayType()).isEqualTo(ExCouponDayType.BUSINESS_DAYS);
         assertThat(bond.accrueToAdjustedMaturity()).isFalse();
         assertThat(bond.calendar()).isSameAs(HolidayCalendars.WEEKENDS);
         assertThat(bond.endOfMonth()).isFalse();

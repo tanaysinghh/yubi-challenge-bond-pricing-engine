@@ -57,7 +57,7 @@ public final class DiscountSchedule implements PriceFunction {
                 AccrualPeriod.of(period.accrualStartDate(), settlementDate, cycle));
         BigDecimal grossAccrued = Precision.multiply(
                 Precision.multiply(bond.faceValue(), bond.couponRate()), elapsedYearFraction);
-        boolean exCoupon = bond.exCouponBusinessDays() > 0
+        boolean exCoupon = bond.hasExCouponPeriod()
                 && !settlementDate.isBefore(bond.exCouponDate(period.accrualEndDate()));
         BigDecimal accrued = exCoupon ? Precision.subtract(grossAccrued, period.couponAmount()) : grossAccrued;
 

@@ -10,6 +10,8 @@ import java.time.LocalDate;
 
 public final class IndianCorporateBond {
 
+    public static final int RECORD_DATE_CALENDAR_DAYS = 15;
+
     private IndianCorporateBond() {
     }
 
@@ -23,6 +25,7 @@ public final class IndianCorporateBond {
                 .accrueToAdjustedMaturity(true)
                 .settlementLagDays(1)
                 .stubConvention(StubConvention.SHORT_FIRST)
+                .exCouponCalendarDays(RECORD_DATE_CALENDAR_DAYS)
                 .endOfMonth(false);
     }
 

@@ -108,6 +108,23 @@ class BondPricerTest {
     }
 
     @Test
+    void indianPresetIsExCouponFromTheDayAfterTheRecordDate() {
+        Bond bond = IndianCorporateBond.of(new BigDecimal("1000000"), new BigDecimal("0.09"),
+                LocalDate.of(2024, 9, 10), LocalDate.of(2029, 9, 10));
+        BigDecimal yield = new BigDecimal("0.09");
+
+        PricingResult onRecordDate = pricer.priceFromYield(bond, LocalDate.of(2025, 8, 26), yield);
+        PricingResult dayAfter = pricer.priceFromYield(bond, LocalDate.of(2025, 8, 27), yield);
+
+        assertThat(onRecordDate.exCoupon()).isFalse();
+        assertThat(onRecordDate.accruedInterest()).isPositive();
+        assertThat(dayAfter.exCoupon()).isTrue();
+        assertThat(dayAfter.accruedInterest()).isCloseTo(
+                new BigDecimal("90000").multiply(Precision.ratio(-14, 365)), within(TIGHT));
+        assertThat(dayAfter.cashFlows().getFirst().couponAmount()).isZero();
+    }
+
+    @Test
     void zeroCouponBondHasNoAccruedAndDiscountsPrincipalOnly() {
         Bond bond = fivePercentSemiAnnual().couponRate("0").build();
 

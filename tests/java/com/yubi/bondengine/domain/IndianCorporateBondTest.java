@@ -33,6 +33,8 @@ class IndianCorporateBondTest {
         assertThat(bond.maturityBusinessDayConvention()).isEqualTo(BusinessDayConvention.PRECEDING);
         assertThat(bond.accrueToAdjustedMaturity()).isTrue();
         assertThat(bond.settlementLagDays()).isEqualTo(1);
+        assertThat(bond.exCouponDays()).isEqualTo(15);
+        assertThat(bond.exCouponDayType()).isEqualTo(ExCouponDayType.CALENDAR_DAYS);
     }
 
     @Test
@@ -119,5 +121,52 @@ class IndianCorporateBondTest {
                 .build();
 
         assertThat(bond.exCouponDate(LocalDate.of(2025, 8, 18))).isEqualTo(LocalDate.of(2025, 8, 12));
+    }
+
+    @Test
+    void recordDateIsFifteenCalendarDaysBeforeTheCouponAndSettlementAfterItIsExCoupon() {
+        Bond bond = IndianCorporateBond.of(TEN_LAKH, new BigDecimal("0.09"),
+                LocalDate.of(2024, 9, 10), LocalDate.of(2029, 9, 10));
+
+        assertThat(ExCouponDayType.recordDate(LocalDate.of(2025, 9, 10), 15, bond.calendar()))
+                .isEqualTo(LocalDate.of(2025, 8, 26));
+        assertThat(bond.exCouponDate(LocalDate.of(2025, 9, 10))).isEqualTo(LocalDate.of(2025, 8, 27));
+    }
+
+    @Test
+    void recordDateOnAHolidayMovesToThePrecedingWorkingDay() {
+        Bond bond = IndianCorporateBond.of(TEN_LAKH, new BigDecimal("0.09"),
+                LocalDate.of(2024, 8, 30), LocalDate.of(2029, 8, 30));
+
+        assertThat(ExCouponDayType.recordDate(LocalDate.of(2025, 8, 30), 15, bond.calendar()))
+                .isEqualTo(LocalDate.of(2025, 8, 14));
+        assertThat(bond.exCouponDate(LocalDate.of(2025, 8, 30))).isEqualTo(LocalDate.of(2025, 8, 15));
+    }
+
+    @Test
+    void calendarDayWindowIsConfigurable() {
+        Bond bond = IndianCorporateBond.builder()
+                .faceValue(TEN_LAKH)
+                .couponRate("0.09")
+                .issueDate(LocalDate.of(2024, 9, 10))
+                .maturityDate(LocalDate.of(2029, 9, 10))
+                .exCouponCalendarDays(7)
+                .build();
+
+        assertThat(bond.exCouponDate(LocalDate.of(2025, 9, 10))).isEqualTo(LocalDate.of(2025, 9, 4));
+    }
+
+    @Test
+    void zeroExCouponDaysMeansNoExCouponPeriod() {
+        Bond bond = IndianCorporateBond.builder()
+                .faceValue(TEN_LAKH)
+                .couponRate("0.09")
+                .issueDate(LocalDate.of(2024, 9, 10))
+                .maturityDate(LocalDate.of(2029, 9, 10))
+                .exCouponCalendarDays(0)
+                .build();
+
+        assertThat(bond.hasExCouponPeriod()).isFalse();
+        assertThat(bond.exCouponDate(LocalDate.of(2025, 9, 10))).isEqualTo(LocalDate.of(2025, 9, 10));
     }
 }
