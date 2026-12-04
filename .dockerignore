@@ -13,3 +13,7 @@ data/stress-bonds.csv
 *.iml
 *.log
 .jqwik-database
+frontend/node_modules/
+frontend/node/
+frontend/dist/
+tools/
