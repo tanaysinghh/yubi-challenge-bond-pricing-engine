@@ -317,3 +317,16 @@ A row is flagged only when the aligned value and plain QuantLib differ by more t
 - **Confusing error text:** a 150% coupon showed the API's "must be in [0, 1]" beside a field labelled in percent. The message now says what was sent: "must be in [0, 1] (sent as 1.5)".
 - **Console noise:** the missing favicon caused a 404 on every load. The page now declares an empty inline icon.
 - **My own test harness:** my first headless script used triple-click to select inputs. That did not select the text, so the typed values were appended and the run looked like a failure. I switched to select-all, typed again and re-checked: price from yield, yield from price, the ProblemDetail field errors, the crosshair tooltip, the dark and light schemes, and a 420 px layout.
+
+## Fresh-clone check
+
+### C20. `make run` lost its output mount under Git Bash on Windows, and the CLI hid the cause
+- **Found by:** cloning the repo from GitHub into a temp folder and running the `make run` recipe there. The clone matched the working copy exactly: the same 162 tracked files with identical contents, LF everywhere except `mvnw.cmd` (CRLF by `.gitattributes`), no absolute paths, and no dependency on ignored files. The no-cache image build passed all 365 tests.
+- **Wrong:**
+  - The recipe mounted `-v "$(CURDIR)/out:/app/out"`. Git Bash rewrites a `host:container` argument as a Windows path list, so the bind mount silently did not happen. The container then ran as the host uid (197609) against the image's own `/app/out`, which belongs to user 10001, and exited 2.
+  - The same thing happened from the project folder; the `out/` files there were stale results from an earlier run, which hid it. On Linux and macOS the recipe works as written.
+  - The CLI printed only `Batch failed: out/results.csv`, because `AccessDeniedException`'s message is just the path.
+- **Fix:**
+  - The recipe uses `--mount "type=bind,source=$(CURDIR)/out,target=/app/out"`. Git Bash leaves that argument alone, and it is the same mount on Linux and macOS. Checked from Git Bash on both a `/c/...` path and a `/tmp/...` path.
+  - File-system failures now print the file and the cause, for example `Batch failed: cannot access out/results.csv (permission denied)`.
+- **Test:** `CliFailureMessageTest` covers the permission-denied message, other file-system reasons and ordinary failures.
