@@ -7,7 +7,7 @@
 
 ## 1. Problem Definition
 
-A bond pricer turns terms, settlement and a yield or price into prices, accrued interest, yield and risk measures that counterparties reproduce exactly. It must guarantee clean plus accrued equals dirty, price and yield invert, dates follow stated conventions, and each flow belongs to exactly one of buyer or seller. A 1e-6 error per 100 on ₹500 crore is ₹50, and binary rounding of accrued interest breaks settlement.
+A bond pricer turns terms, settlement and a yield or price into prices, accrued interest, yield and risk measures that counterparties reproduce exactly. It must guarantee clean plus accrued equals dirty, price and yield invert, dates follow stated conventions, and each flow belongs to exactly one party. A 1e-6 error per 100 on ₹500 crore is ₹50, and binary rounding of accrued interest breaks settlement.
 
 ## 2. Solution Approach with use case
 
@@ -22,17 +22,17 @@ Two interfaces, no UI required: a REST API (`POST /api/v1/price`, `/yield`, `/ba
 
 ## 4. System Architecture & Technical Approach
 
-Dirty price `P = Σ CFₖ(1 + y/f)^(−tₖ)`, with `tₖ` in coupon periods over ICMA notional periods. 30/360 stubs are measured in 30/360 days. Yield: Newton-Raphson with analytic derivative, falling back to bisection inside a shrinking bracket, to |Δy| ≤ 1e-20.
+Dirty price `P = Σ CFₖ(1 + y/f)^(−tₖ)`, with `tₖ` in coupon periods over ICMA notional periods; 30/360 stubs count 30/360 days. Yield: Newton-Raphson with analytic derivative, bisection fallback in a shrinking bracket, to |Δy| ≤ 1e-20.
 
-Day counts, calendars and business-day rules are strategy-pattern classes. The Indian preset follows SEBI circular CIR/IMD/DF-1/122/2016: a 366-day basis for years containing 29 February, Following coupons without extra interest, Preceding redemption accruing to that date, and a 15-day record date.
+Day counts, calendars and business-day rules are strategies. The Indian preset follows SEBI circular CIR/IMD/DF-1/122/2016: a 366-day basis for years containing 29 February, Following coupons without extra interest, Preceding redemption accruing to that date, and a 15-day record date.
 
 ## 5. Invariants, Concurrency & Edge Conditions
 
-jqwik invariants (10,000 tries): clean plus accrued equals dirty; yield and price round-trip; price falls as yield rises; convexity is positive; analytic duration matches bump-and-reprice; par on coupon dates; monotonic payment dates; every valid bond prices in both discount modes; and parallel and cached results equal sequential and uncached results exactly.
+jqwik invariants (10,000 tries): clean plus accrued equals dirty; yield and price round-trip; price falls as yield rises; convexity is positive; analytic duration matches bump-and-reprice; par on coupon dates; monotonic payment dates; every valid bond prices in both discount modes; parallel and cached results exactly match sequential, uncached ones.
 
-**Headline (B3).** The payment-date property passed at 1,000 tries but failed at 10,000. jqwik shrank it to a monthly bond whose Saturday coupon, rolled Following, was paid on the Monday after its Sunday redemption. Coupons are now capped at redemption.
+**Headline (B3).** The payment-date property passed at 1,000 tries but failed at 10,000. jqwik shrank it to a monthly bond whose Saturday coupon, rolled Following, was paid the Monday after its Sunday redemption. Coupons are now capped at redemption.
 
-Concurrency: workers claim indices atomically and write into an ordered result array; the cache computes each schedule once.
+Concurrency: workers claim indices atomically, writing to an ordered result array; the cache computes each schedule once.
 
 Edge cases: stubs, end-of-month, leap years, ex-coupon (negative accrued), coupons rolled onto settlement (seller's), 30/360 day-31 rules, negative yields, unattainable prices.
 
@@ -42,27 +42,17 @@ Edge cases: stubs, end-of-month, leap years, ex-coupon (negative accrued), coupo
 
 - **Single 10-year bond:** price p50 180 µs, p99 293 µs; yield p50 558 µs.
 - **100k batch (JMH):** 10.8 s (9,230 bonds/s); parallel speedup 10.0×, cache 1.68×.
-- **100k CLI stress run:** 100,000/100,000 priced in 14.9 s; p50 1.56 ms, p99 24.5 ms.
-- **Docker:** 178 s to build and run with base images present; 666 s fully cold on a measured ~0.5 MB/s link; about 60–90 s on a 10 MB/s link (estimate).
+- **100k CLI stress run:** all 100,000 priced in 15.4 s; p50 1.60 ms, p99 26.3 ms.
+- **Docker:** 178 s build and run with base images cached; 666 s fully cold on a measured 0.5 MB/s link; an estimated 60–90 s at 10 MB/s.
 
-QuantLib 1.44 parity, 500 bonds (tolerances: price 1e-8 per 100, yield 1e-10):
-
-| Metric | Max deviation |
-|---|---|
-| Clean price | 3.8e-12 |
-| Accrued | 1.2e-14 |
-| Yield | 4.5e-15 |
-| Modified duration | 8.3e-15 |
-| Convexity | 1.2e-14 |
-
-22 bonds are compared after aligning two documented convention differences.
+**QuantLib 1.44 parity, 500 bonds** (tolerances: price 1e-8 per 100, yield 1e-10). Maximum deviations: clean price 3.8e-12, accrued 1.2e-14, yield 4.5e-15, modified duration 8.3e-15, convexity 1.2e-14. 22 bonds are compared after aligning two documented convention differences.
 
 ## 7. Trade-Off Analysis & Scalability Limits
 
 At 10× load:
 - **CPU:** BigDecimal `exp` dominates; a monthly 30-year bond costs 12× a 10-year one. Remedy: cache discount factors, or double with BigDecimal verification where 1e-8 suffices.
 - **Output:** JSON is about 900 MB per million results. Remedy: a streaming writer.
-- **One node:** the engine is stateless, so it scales horizontally.
+- **One node:** the stateless engine scales horizontally.
 - **Calendars:** NSE covers only 2025–2026. Remedy: a maintained feed.
 
 ## 8. AI Assistance Audit Log
