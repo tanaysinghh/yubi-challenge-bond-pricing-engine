@@ -125,3 +125,112 @@ Each entry has the same fields: **what was wrong / ambiguous**, **how it was dia
   - bracket [−0.99, 10];
   - stops when |Δy| ≤ 1e-20, with at most 200 iterations;
   - throws `YieldNotFoundException` when the price is outside [P(10), P(lower)] or is not positive.
+
+---
+
+## Phase 3: API, batch engine, CLI, Docker and benchmarks (2026-12-04)
+
+### Decisions taken in review
+
+| Topic | Decision |
+|---|---|
+| Ex-coupon window | `ExCouponDayType` gives `BUSINESS_DAYS` (the default) or `CALENDAR_DAYS`. The India preset uses 15 calendar days (record date). |
+| Units | Amounts stay per bond. `cleanPricePer100`, `dirtyPricePer100`, `accruedPer100` and `dv01Per100` are added alongside them. Yield-from-price reads a clean price per 100 by default; `priceBasis=AMOUNT` reads an amount. |
+| Discount dates | `DiscountDateMode.SCHEDULED` stays the default. `ACTUAL_PAYMENT` is opt-in. |
+| jqwik tries | Core invariants run at 10,000 tries, set centrally in `pom.xml`. The heaviest class (`PricingProperties`) runs at 1,000 by default and at 10,000 under `-Pstress`. |
+
+### C1. Record-date semantics for the 15-calendar-day window
+- **Ambiguous:** "15 calendar days" does not say whether the record date itself is ex or cum, or what happens when it falls on a holiday.
+- **Decision:** record date = coupon date − 15 calendar days, rolled **back** to a business day, because a record date has to be a day on which the register can be struck. The holder on the record date receives the coupon, so a trade is ex-coupon only if it settles **after** the record date. Business-day mode keeps the Phase 2 rule: ex from the N-th business day before the coupon.
+- **Tests:** `IndianCorporateBondTest` pins the plain case, the case where the record date rolls back over a weekend, a configurable window, and a zero-day window, which means no ex-coupon period at all.
+
+### C2. The test comparing the two discount modes had a wrong premise
+- **Wrong:** The test was meant to show that SCHEDULED and ACTUAL_PAYMENT agree when no payment date is adjusted. I used a five-year bond with coupons on 15 January, assuming no coupon fell on a weekend. 2028-01-15 is a Saturday, so the modes legitimately differed and the test failed.
+- **Diagnosed:** I printed the schedule. One payment date was 2028-01-17.
+- **Fix:** The bond now matures on 2026-01-15, and the test first asserts that every payment date equals its accrual end, so the premise is checked rather than assumed. A jqwik property (`actualPaymentEqualsScheduledWhenNoPaymentDateMoves`) now covers the general case with unadjusted bonds.
+
+### C3. ACTUAL_PAYMENT discounting lost the fast path (found by the 100k stress run)
+- **Wrong:** The first version moved every discount time onto its payment date and recomputed each step from those times. Once one coupon had been shifted, no step was exactly one period any more. Every flow then paid for a BigDecimal `exp`, instead of a single multiplication by `1/(1+y/f)`.
+- **Diagnosed:** The 100k stress run had a p99 of 42.6 ms. Slicing the CLI's per-bond latencies showed the cause: ACTUAL_PAYMENT rows had a median of 5.7 ms against 0.84 ms for SCHEDULED, and a p99 of 130 ms against 33 ms. Monthly 30-year yield solves made it worse.
+- **Fix:** Discount times stay on the scheduled grid. Each flow carries a signed payment offset (accrual end → payment date, in coupon periods), and its discount factor is multiplied by `(1+y/f)^-offset`. `exp` is now called only for flows whose payment date actually moved. Three jqwik properties check the change:
+  - the yield round-trips under ACTUAL_PAYMENT;
+  - with no adjusted dates, ACTUAL_PAYMENT gives a result identical to SCHEDULED;
+  - paying later never raises the price at a positive yield.
+
+  The closed-form test from C2 still passes unchanged.
+
+### C4. Sample "unattainable price" row was attainable
+- **Wrong:** The sample file needed a row that fails with `yield-not-found`. I first used a clean price of 500 per 100, assuming it lay outside the solver's bracket. For that bond, a yield of about −35% produces a price of 500, which is inside the bracket of [−0.99, 10]. The row priced successfully.
+- **Diagnosed:** The sample run reported 47 OK instead of the 46 I had expected.
+- **Fix:** The row now uses 1,000,000 per 100, which is above P(−0.99) for that bond.
+
+### C5. jqwik at 10,000 tries broke the 90 s budget
+- **Wrong:** The assumption was that raising every property to 10,000 tries would stay within about 90 s. `PricingProperties` alone took 87 s, and `clean verify` took 101 s.
+- **Diagnosed:** Surefire per-class timings.
+- **Fix:** `PricingProperties` is tagged `heavy` and runs in its own surefire execution at `jqwik.heavy.tries` (1,000 by default, 10,000 under `-Pstress`). All other properties stay at 10,000. The README documents the split.
+
+### C6. Accrued interest of zero is not the string "0"
+- **Wrong:** An endpoint test expected `"accruedInterest": "0"` on a coupon date. The engine keeps BigDecimal scale, so zero comes back as `"0.0000"`.
+- **Diagnosed:** MockMvc assertion failure.
+- **Fix:** The test asserts the value numerically (`^0(\.0+)?$`). The engine was deliberately left unchanged, because stripping scale would make output depend on a formatting choice.
+
+### C7. Cache key had to keep BigDecimal scale
+- **Ambiguous:** Should face values `1000` and `1000.00` share a cached schedule?
+- **Decision:** No. Coupon amounts inherit their scale from the face value, so sharing a schedule would make the cached output textually different from the uncached output. `ScheduleKey` uses `BigDecimal.equals`, which compares scale. `CachingScheduleProviderTest.keyKeepsTheScaleOfEveryDecimalSoCachedOutputIsTextuallyIdentical` pins this. The cost is a few extra cache entries for inputs that differ only in scale.
+
+### C8. Unknown JSON fields are rejected, not ignored
+- **Ambiguous:** Spring's default ignores unknown properties.
+- **Decision:** `FAIL_ON_UNKNOWN_PROPERTIES` is on. A typo such as `coupon_rate` would otherwise silently fall back to a default and price the wrong bond. The API returns 400 `/problems/malformed-request` naming the field. The CLI rejects unknown CSV columns for the whole file, because a bad header affects every row.
+
+### C9. Batch validation is per item, not per request
+- **Decision:** `items` is not `@Valid` on the envelope. Bean Validation runs inside the pipeline for each item, so a bad item gives an `ERROR` entry in its own position while every other item is priced. Only an envelope problem (no items, more than 10,000) rejects the whole request with 400. Decimal and date leaves are strings in the DTOs, so one bad number fails only its own item instead of failing JSON binding for the whole request.
+
+### C10. Concurrency model for the batch engine
+- **Decision:** a fixed platform-thread pool sized to the cores, with a bounded queue and `CallerRunsPolicy`, rather than virtual threads. Pricing is CPU-bound BigDecimal arithmetic with no blocking I/O, so virtual threads would add scheduling without adding throughput. Workers claim indices from an `AtomicInteger` and write results into an `AtomicReferenceArray`, so input order is preserved without sorting. `BatchPricingEngineTest.parallelPricingMatchesSequentialPricingExactly` checks the results with `equals`, not a tolerance.
+
+### C11. Docker build image lacked `unzip`
+- **Wrong:** I assumed the Temurin JDK image had what the Maven wrapper needs. It has `curl` and `tar` but not `unzip`, and without it `mvnw` switches to a `.tar.gz` distribution whose checksum does not match `distributionSha256Sum`.
+- **Diagnosed:** I listed the tools in the pinned image and read the wrapper script before the first build.
+- **Fix:** The build stage installed a pinned `unzip` package. C12 later replaced it.
+
+### C12. First Dockerfile was network-bound and missed the 3-minute target
+- **Wrong:** The first build stage was `eclipse-temurin:21-jdk-noble`, plus `apt-get install unzip`, plus the Maven wrapper. I assumed the 3-minute budget would be spent on compiling and testing. It was spent on downloads. Measured cold on this machine (about 0.5 MB/s):
+
+  | Step | Before |
+  |---|---|
+  | Pull the JDK and JRE base images | ~299 s |
+  | `apt-get update` + `unzip` | 38 s |
+  | Wrapper download of Maven + dependency resolution | ~105 s |
+  | Compile + 348 tests | ~30 s |
+  | Package | ~16 s |
+  | **Build total** | **505 s** |
+  | Run on the sample | 3 s |
+
+  The design had three problems:
+  - The base image was the full noble JDK image.
+  - Maven was downloaded twice: once as a distribution by the wrapper, then again as dependencies.
+  - The `apt` step existed only to satisfy the wrapper's choice of zip over tar.gz.
+
+  None of these served the build. Any source edit also re-downloaded every dependency, because resolution happened in the same layer as compilation, and the BuildKit cache mount does not survive `docker builder prune`.
+- **Diagnosed:** Step timings from `docker build --progress=plain`.
+- **Fix:**
+  - The build stage is `maven:3.9.16-eclipse-temurin-21-alpine`, pinned by tag and digest. It is the same Maven version the wrapper pins, and it calls `mvn` directly. The wrapper download and the `apt` step are gone.
+  - `pom.xml` is copied alone and `mvn dependency:go-offline` runs in its own layer, so a source change reuses the dependency layer.
+  - The runtime stays `eclipse-temurin:21.0.13.1_2-jre-alpine`, pinned by digest, with non-root user 10001.
+  - `.dockerignore` keeps `.git`, `target`, `out`, `docs`, `benchmarks`, IDE folders and the 12 MB stress file out of the context.
+  - Tests still run in the build with the default profile.
+- **After:** measured fully cold, after removing the project's images and base images and pruning the build cache:
+
+  | Step | Before | After |
+  |---|---|---|
+  | Base image pulls | ~299 s | 488 s (411 + 77) |
+  | `apt` | 38 s | — |
+  | Maven + dependency resolution | ~105 s | 136 s (`go-offline` layer) |
+  | Compile + 348 tests + package | ~46 s | 34 s |
+  | **`docker build` with base images present** | **~206 s** | **175 s** |
+  | Run on the sample | 3 s | 3 s |
+  | Rebuild after a source change | full rebuild | 33 s |
+
+  The two runs used the same connection, but its bandwidth varied between them: the newer, smaller image took longer to pull. The pull times are therefore not comparable, and the remaining time is network time.
+
+  With base images present, build plus run is 178 s, under the 3-minute target. Pulls included, it is not met at 0.5 MB/s. The README states this.
