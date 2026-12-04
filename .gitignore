@@ -23,3 +23,6 @@ bin/
 Thumbs.db
 
 data/stress-bonds.csv
+
+__pycache__/
+*.pyc
