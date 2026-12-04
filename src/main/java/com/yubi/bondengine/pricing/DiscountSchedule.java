@@ -54,6 +54,11 @@ public final class DiscountSchedule implements PriceFunction {
                     "Settlement " + settlementDate + " is before issue " + bond.issueDate());
         }
         int current = firstPeriodEndingAfter(schedule, settlementDate);
+        LocalDate redemptionPayment = schedule.getLast().paymentDate();
+        if (!redemptionPayment.isAfter(settlementDate)) {
+            throw new IllegalArgumentException("Settlement " + settlementDate + " is on or after the redemption payment "
+                    + redemptionPayment + "; every remaining cash flow belongs to the seller");
+        }
         CashFlow period = schedule.get(current);
         CouponCycle cycle = bond.couponCycle();
 
@@ -61,7 +66,7 @@ public final class DiscountSchedule implements PriceFunction {
                 AccrualPeriod.of(period.accrualStartDate(), settlementDate, cycle));
         BigDecimal grossAccrued = Precision.multiply(
                 Precision.multiply(bond.faceValue(), bond.couponRate()), elapsedYearFraction);
-        boolean exCoupon = bond.hasExCouponPeriod()
+        boolean exCoupon = paidToSeller(period, settlementDate) || bond.hasExCouponPeriod()
                 && !settlementDate.isBefore(bond.exCouponDate(period.accrualEndDate()));
         BigDecimal accrued = exCoupon ? Precision.subtract(grossAccrued, period.couponAmount()) : grossAccrued;
 
@@ -78,7 +83,12 @@ public final class DiscountSchedule implements PriceFunction {
         for (CashFlow flow : schedule.subList(current + 1, schedule.size())) {
             BigDecimal length = cycle.couponPeriodsBetween(flow.accrualStartDate(), flow.accrualEndDate());
             time = Precision.add(time, length);
-            remaining.add(flow);
+            if (paidToSeller(flow, settlementDate)) {
+                accrued = Precision.subtract(accrued, flow.couponAmount());
+                remaining.add(withoutCoupon(flow));
+            } else {
+                remaining.add(flow);
+            }
             times.add(time);
             lengths.add(length);
         }
@@ -95,16 +105,19 @@ public final class DiscountSchedule implements PriceFunction {
         List<BigDecimal> offsets = new ArrayList<>(flows.size());
         for (int i = 0; i < flows.size(); i++) {
             CashFlow flow = flows.get(i);
-            if (!flow.paymentDate().isAfter(settlementDate)) {
-                throw new IllegalArgumentException("Cash flow for the period ending " + flow.accrualEndDate()
-                        + " is paid on " + flow.paymentDate() + ", not after settlement " + settlementDate
-                        + "; discount to scheduled dates instead");
+            if (paidToSeller(flow, settlementDate)) {
+                offsets.add(BigDecimal.ZERO);
+                continue;
             }
             BigDecimal offset = signedPeriodsBetween(cycle, flow.accrualEndDate(), flow.paymentDate());
             offsets.add(offset);
             times.set(i, Precision.add(times.get(i), offset));
         }
         return offsets;
+    }
+
+    private static boolean paidToSeller(CashFlow flow, LocalDate settlementDate) {
+        return !flow.paymentDate().isAfter(settlementDate);
     }
 
     private static BigDecimal signedPeriodsBetween(CouponCycle cycle, LocalDate from, LocalDate to) {

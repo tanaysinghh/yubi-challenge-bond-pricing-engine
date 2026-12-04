@@ -154,8 +154,104 @@ class BondPricerTest {
                 .isCloseTo(yield, within(new BigDecimal("1e-18")));
     }
 
+    private static final BondPricer ACTUAL =
+            new BondPricer(PricingConventions.DEFAULT.withDiscountDateMode(DiscountDateMode.ACTUAL_PAYMENT));
+
+    private static Bond.Builder annualEightPercentPaidPreceding() {
+        return Bond.builder()
+                .faceValue("1000")
+                .couponRate("0.08")
+                .frequency(Frequency.ANNUAL)
+                .issueDate(LocalDate.of(2024, 5, 9))
+                .maturityDate(LocalDate.of(2028, 5, 9))
+                .couponBusinessDayConvention(BusinessDayConvention.PRECEDING);
+    }
+
     @Test
-    void actualPaymentModeRejectsAFlowPaidBeforeSettlement() {
+    void couponRolledBackOntoSettlementBelongsToTheSellerExactlyLikeAnExCouponTrade() {
+        LocalDate fridaySettlement = LocalDate.of(2026, 5, 8);
+        BigDecimal yield = new BigDecimal("0.07");
+        Bond paidOnSettlement = annualEightPercentPaidPreceding().build();
+        Bond exCoupon = annualEightPercentPaidPreceding()
+                .couponBusinessDayConvention(BusinessDayConvention.UNADJUSTED)
+                .exCouponBusinessDays(1)
+                .build();
+
+        PricingResult rolled = pricer.priceFromYield(paidOnSettlement, fridaySettlement, yield);
+        PricingResult ex = pricer.priceFromYield(exCoupon, fridaySettlement, yield);
+
+        assertThat(rolled.cashFlows().getFirst().paymentDate()).isEqualTo(fridaySettlement);
+        assertThat(rolled.cashFlows().getFirst().couponAmount()).isZero();
+        assertThat(rolled.exCoupon()).isTrue();
+        assertThat(rolled.accruedInterest()).isNegative();
+        assertThat(rolled.accruedInterest()).isEqualByComparingTo(ex.accruedInterest());
+        assertThat(rolled.dirtyPrice()).isEqualByComparingTo(ex.dirtyPrice());
+        assertThat(rolled.cleanPrice()).isEqualByComparingTo(ex.cleanPrice());
+        assertThat(rolled.modifiedDuration()).isEqualByComparingTo(ex.modifiedDuration());
+    }
+
+    @Test
+    void couponRolledBackOntoSettlementPricesInActualPaymentMode() {
+        LocalDate fridaySettlement = LocalDate.of(2026, 5, 8);
+        BigDecimal yield = new BigDecimal("0.07");
+        Bond bond = annualEightPercentPaidPreceding().build();
+
+        PricingResult scheduled = pricer.priceFromYield(bond, fridaySettlement, yield);
+        PricingResult paid = ACTUAL.priceFromYield(bond, fridaySettlement, yield);
+
+        assertThat(paid.accruedInterest()).isEqualByComparingTo(scheduled.accruedInterest());
+        assertThat(paid.cashFlows().getFirst().totalAmount()).isZero();
+        assertThat(paid.dirtyPrice()).isPositive();
+        assertThat(ACTUAL.priceFromCleanPrice(bond, fridaySettlement, paid.cleanPrice(), PriceBasis.AMOUNT)
+                .yieldToMaturity()).isCloseTo(yield, within(new BigDecimal("1e-18")));
+    }
+
+    @Test
+    void couponPaidBeforeASettlementInsideItsPeriodBelongsToTheSeller() {
+        LocalDate saturdaySettlement = LocalDate.of(2027, 5, 8);
+        Bond bond = annualEightPercentPaidPreceding().build();
+
+        for (BondPricer each : List.of(pricer, ACTUAL)) {
+            PricingResult result = each.priceFromYield(bond, saturdaySettlement, new BigDecimal("0.07"));
+
+            assertThat(result.cashFlows().getFirst().paymentDate()).isEqualTo(LocalDate.of(2027, 5, 7));
+            assertThat(result.cashFlows().getFirst().couponAmount()).isZero();
+            assertThat(result.exCoupon()).isTrue();
+            assertThat(result.accruedInterest()).isNegative();
+            assertThat(result.cashFlows()).hasSize(2);
+        }
+    }
+
+    @Test
+    void couponPaidTheDayAfterSettlementStillBelongsToTheBuyer() {
+        LocalDate thursdaySettlement = LocalDate.of(2026, 5, 7);
+
+        for (BondPricer each : List.of(pricer, ACTUAL)) {
+            PricingResult result = each.priceFromYield(
+                    annualEightPercentPaidPreceding().build(), thursdaySettlement, new BigDecimal("0.07"));
+
+            assertThat(result.exCoupon()).isFalse();
+            assertThat(result.accruedInterest()).isPositive();
+            assertThat(result.cashFlows().getFirst().couponAmount()).isEqualByComparingTo("80");
+        }
+    }
+
+    @Test
+    void couponInsideTheExCouponWindowAndPaidOnSettlementIsRemovedOnlyOnce() {
+        LocalDate fridaySettlement = LocalDate.of(2026, 5, 8);
+        BigDecimal yield = new BigDecimal("0.07");
+
+        PricingResult both = pricer.priceFromYield(
+                annualEightPercentPaidPreceding().exCouponBusinessDays(5).build(), fridaySettlement, yield);
+        PricingResult paidOnly = pricer.priceFromYield(annualEightPercentPaidPreceding().build(), fridaySettlement, yield);
+
+        assertThat(both.accruedInterest()).isEqualByComparingTo(paidOnly.accruedInterest());
+        assertThat(both.dirtyPrice()).isEqualByComparingTo(paidOnly.dirtyPrice());
+        assertThat(both.accruedInterest()).isGreaterThan(new BigDecimal("-80"));
+    }
+
+    @Test
+    void settlementAfterTheRedemptionPaymentLeavesNothingToPriceInEitherMode() {
         Bond bond = Bond.builder()
                 .faceValue("1000")
                 .couponRate("0.08")
@@ -164,13 +260,12 @@ class BondPricerTest {
                 .maturityDate(LocalDate.of(2025, 9, 14))
                 .maturityBusinessDayConvention(BusinessDayConvention.PRECEDING)
                 .build();
-        BondPricer actual = new BondPricer(PricingConventions.DEFAULT.withDiscountDateMode(DiscountDateMode.ACTUAL_PAYMENT));
 
-        assertThatThrownBy(() -> actual.priceFromYield(bond, LocalDate.of(2025, 9, 13), new BigDecimal("0.07")))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("discount to scheduled dates");
-        assertThat(pricer.priceFromYield(bond, LocalDate.of(2025, 9, 13), new BigDecimal("0.07")).dirtyPrice())
-                .isPositive();
+        for (BondPricer each : List.of(pricer, ACTUAL)) {
+            assertThatThrownBy(() -> each.priceFromYield(bond, LocalDate.of(2025, 9, 13), new BigDecimal("0.07")))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("on or after the redemption payment 2025-09-12");
+        }
     }
 
     @Test
