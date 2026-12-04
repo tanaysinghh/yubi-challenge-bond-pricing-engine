@@ -78,9 +78,34 @@ public final class DiscountSchedule implements PriceFunction {
             times.add(time);
             lengths.add(length);
         }
+        if (conventions.discountDateMode() == DiscountDateMode.ACTUAL_PAYMENT) {
+            shiftToPaymentDates(remaining, times, lengths, cycle, settlementDate);
+        }
         boolean simple = conventions.simpleInterestInFinalPeriod() && remaining.size() == 1;
         return new DiscountSchedule(settlementDate, remaining, times, lengths, accrued, exCoupon,
                 bond.frequency().paymentsPerYear(), simple);
+    }
+
+    private static void shiftToPaymentDates(List<CashFlow> flows, List<BigDecimal> times, List<BigDecimal> lengths,
+                                            CouponCycle cycle, LocalDate settlementDate) {
+        BigDecimal previous = BigDecimal.ZERO;
+        for (int i = 0; i < flows.size(); i++) {
+            CashFlow flow = flows.get(i);
+            if (!flow.paymentDate().isAfter(settlementDate)) {
+                throw new IllegalArgumentException("Cash flow for the period ending " + flow.accrualEndDate()
+                        + " is paid on " + flow.paymentDate() + ", not after settlement " + settlementDate
+                        + "; discount to scheduled dates instead");
+            }
+            BigDecimal shifted = Precision.add(times.get(i),
+                    signedPeriodsBetween(cycle, flow.accrualEndDate(), flow.paymentDate()));
+            times.set(i, shifted);
+            lengths.set(i, Precision.subtract(shifted, previous));
+            previous = shifted;
+        }
+    }
+
+    private static BigDecimal signedPeriodsBetween(CouponCycle cycle, LocalDate from, LocalDate to) {
+        return to.isBefore(from) ? cycle.couponPeriodsBetween(to, from).negate() : cycle.couponPeriodsBetween(from, to);
     }
 
     public LocalDate settlementDate() {

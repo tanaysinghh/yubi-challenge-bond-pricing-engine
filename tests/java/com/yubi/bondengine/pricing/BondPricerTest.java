@@ -1,5 +1,6 @@
 package com.yubi.bondengine.pricing;
 
+import com.yubi.bondengine.calendar.BusinessDayConvention;
 import com.yubi.bondengine.domain.Bond;
 import com.yubi.bondengine.domain.CashFlow;
 import com.yubi.bondengine.domain.IndianCorporateBond;
@@ -105,6 +106,71 @@ class BondPricerTest {
 
         assertThat(result.exCoupon()).isFalse();
         assertThat(result.accruedInterest()).isPositive();
+    }
+
+    @Test
+    void discountDateModesAgreeWhenNoPaymentDateIsAdjusted() {
+        BondPricer actual = new BondPricer(PricingConventions.DEFAULT.withDiscountDateMode(DiscountDateMode.ACTUAL_PAYMENT));
+        Bond bond = fivePercentSemiAnnual().maturityDate(LocalDate.of(2026, 1, 15)).build();
+        LocalDate settlement = LocalDate.of(2025, 3, 1);
+
+        PricingResult scheduled = pricer.priceFromYield(bond, settlement, new BigDecimal("0.06"));
+        PricingResult paid = actual.priceFromYield(bond, settlement, new BigDecimal("0.06"));
+
+        assertThat(scheduled.cashFlows()).allSatisfy(flow -> assertThat(flow.paymentDate()).isEqualTo(flow.accrualEndDate()));
+
+        assertThat(paid.dirtyPrice()).isCloseTo(scheduled.dirtyPrice(), within(TIGHT));
+    }
+
+    @Test
+    void actualPaymentModeDiscountsAWeekendCouponToTheDayItIsPaid() {
+        Bond bond = Bond.builder()
+                .faceValue("1000")
+                .couponRate("0.08")
+                .frequency(Frequency.ANNUAL)
+                .issueDate(LocalDate.of(2025, 3, 15))
+                .maturityDate(LocalDate.of(2027, 3, 15))
+                .build();
+        LocalDate settlement = LocalDate.of(2025, 3, 15);
+        BigDecimal yield = new BigDecimal("0.07");
+        BigDecimal base = new BigDecimal("1.07");
+        BondPricer actual = new BondPricer(PricingConventions.DEFAULT.withDiscountDateMode(DiscountDateMode.ACTUAL_PAYMENT));
+
+        PricingResult scheduled = pricer.priceFromYield(bond, settlement, yield);
+        PricingResult paid = actual.priceFromYield(bond, settlement, yield);
+
+        assertThat(scheduled.cashFlows().getFirst().paymentDate()).isEqualTo(LocalDate.of(2026, 3, 16));
+        BigDecimal expectedScheduled = Precision.add(
+                Precision.divide(new BigDecimal("80"), base),
+                Precision.divide(new BigDecimal("1080"), base.pow(2)));
+        BigDecimal expectedActual = Precision.add(
+                Precision.multiply(new BigDecimal("80"),
+                        BigMath.pow(base, Precision.add(BigDecimal.ONE, Precision.ratio(1, 365)).negate())),
+                Precision.divide(new BigDecimal("1080"), base.pow(2)));
+        assertThat(scheduled.dirtyPrice()).isCloseTo(expectedScheduled, within(TIGHT));
+        assertThat(paid.dirtyPrice()).isCloseTo(expectedActual, within(TIGHT));
+        assertThat(paid.dirtyPrice()).isLessThan(scheduled.dirtyPrice());
+        assertThat(actual.priceFromCleanPrice(bond, settlement, paid.cleanPrice(), PriceBasis.AMOUNT).yieldToMaturity())
+                .isCloseTo(yield, within(new BigDecimal("1e-18")));
+    }
+
+    @Test
+    void actualPaymentModeRejectsAFlowPaidBeforeSettlement() {
+        Bond bond = Bond.builder()
+                .faceValue("1000")
+                .couponRate("0.08")
+                .frequency(Frequency.ANNUAL)
+                .issueDate(LocalDate.of(2024, 9, 15))
+                .maturityDate(LocalDate.of(2025, 9, 14))
+                .maturityBusinessDayConvention(BusinessDayConvention.PRECEDING)
+                .build();
+        BondPricer actual = new BondPricer(PricingConventions.DEFAULT.withDiscountDateMode(DiscountDateMode.ACTUAL_PAYMENT));
+
+        assertThatThrownBy(() -> actual.priceFromYield(bond, LocalDate.of(2025, 9, 13), new BigDecimal("0.07")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("discount to scheduled dates");
+        assertThat(pricer.priceFromYield(bond, LocalDate.of(2025, 9, 13), new BigDecimal("0.07")).dirtyPrice())
+                .isPositive();
     }
 
     @Test
