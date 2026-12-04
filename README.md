@@ -11,7 +11,7 @@ This engine prices fixed-coupon bonds with `BigDecimal` arithmetic at 34 signifi
 It supports six day-count conventions, holiday calendars, business-day adjustment, stubs, end-of-month rolling, ex-coupon periods, and the SEBI rules for Indian corporate bonds.
 
 The same jar runs in two modes:
-- a **REST API** (Spring Boot);
+- a **REST API** (Spring Boot), optionally with a small **web UI** on the same port;
 - a **batch CLI**, which prices a CSV or JSON file in parallel and writes `out/results.csv` and `out/results.json`.
 
 ## Run it
@@ -51,7 +51,8 @@ The second command runs the CLI. The third serves the API on port 8080. On Windo
 | `make test` | `./mvnw -B clean verify` |
 | `make stress-test` | The same, with the heavy pricing properties raised from 1,000 to 10,000 tries |
 | `make bench` | JMH benchmarks (`-Pbench`), writing `target/jmh-results.json` |
-| `make serve` | API on `http://localhost:8080` |
+| `make serve` | Web UI and API on `http://localhost:8080` (builds the `UI=on` image) |
+| `make build-ui` | `./mvnw -B clean verify -Pui`: the jar with the web UI in it |
 | `make stress` | Generates 100,000 bonds and prices them with the CLI |
 
 ### Measured
@@ -74,6 +75,33 @@ Two measurements, both on the same link of about 0.5 MB/s:
 - **Fully cold, pulls included: 666 s** (411 s + 77 s + 175 s + 3 s). This is over the target, and almost all of it is download time.
 
 **Estimate, not measured:** on a 10 MB/s link the fully cold path should take roughly 1–1.5 minutes. About 140 s of the measured build is downloading, and everything else takes about 40 s. The runtime image is 345 MB uncompressed. `docs/benchmarks.md` has the details.
+
+## Web UI (optional)
+
+```bash
+make serve
+```
+
+`make serve` builds the image with `--build-arg UI=on` and serves the UI and the API together on `http://localhost:8080`. The page is one screen, written in React 19 with Vite 8 and TypeScript 6 (`frontend/`), and has no UI library or chart library. It contains:
+- **Bond form:** a preset selector (`IndianCorporateBond (SEBI)` or `Generic (ICMA)`), face value, coupon, frequency, day count, issue and maturity dates, settlement date, and a toggle between price from yield and yield from price.
+- **Results:** clean, dirty and accrued per 100, yield, Macaulay and modified duration, convexity and DV01. Hover a figure to see all 34 digits.
+- **Cash flows:** the table of remaining cash flows from `POST /api/v1/price` or `/yield`.
+- **Price against yield:** an SVG chart of clean price across ±300 bp, from one `POST /api/v1/batch` call of 41 items. It has a crosshair tooltip, arrow-key navigation and a data table.
+- **Errors:** RFC 7807 problems appear inline. The title and detail go in a banner, and each field error goes under its input.
+
+Percentages are converted to the API's fractions by moving the decimal point in the string, never through a JavaScript number (`AI_AUDIT_LOG.md` C18).
+
+The UI is opt-in because a cold Node build costs more than the default build can absorb. On this machine:
+- **Maven:** `./mvnw -Pui` adds 74 s cold (Node download plus `npm ci`) and 2.7 s warm.
+- **Docker:** the `UI=on` image adds a 121 s Node image pull and a 45 s `npm ci`.
+
+With the default `UI=off`, the Node stage is an empty `scratch` stage that BuildKit never builds. The default image, `make run` and the container's CLI command are unchanged, and an A/B of the old and new Dockerfiles measured the same time (median 41.5 s vs 42.3 s with the dependency layer cached).
+
+| Way to run it | Command |
+|---|---|
+| Docker | `make serve`, or `docker build --build-arg UI=on -t bond-pricing-engine:ui .` then `docker run --rm -p 8080:8080 bond-pricing-engine:ui --spring.profiles.active=server` |
+| Host jar | `./mvnw clean verify -Pui` (downloads Node 24.23.0 into `frontend/node/`), then `java -jar target/bond-pricing-engine-0.1.0.jar` |
+| Development | Start the API, then run `npm ci` and `npm run dev` in `frontend/`. Vite serves on `http://localhost:5173` and proxies `/api` to port 8080 |
 
 ## Architecture
 
@@ -130,6 +158,7 @@ flowchart LR
 | `batch` | `BatchPricingEngine`, `BatchRun`/`BatchOutcome`, `CachingScheduleProvider`/`ScheduleKey`, `RequestPricer` and `PricingRequest` |
 | `api` | The controller, DTOs, Bean Validation constraints, request and response mappers, RFC 7807 problem mapping, and the decimal-as-string JSON module |
 | `cli` | `CliCommand` (`cli` profile), streaming CSV/JSON input, the result writers, `RunSummary` and `StressDataGenerator` |
+| `frontend/` (optional) | The React page. It calls `/api/v1` only, and `-Pui` or `UI=on` builds it into `static/` in the jar |
 
 Dependencies point one way: entry points → `api` services → `batch` → `pricing` → `schedule` → `domain` → `daycount`/`calendar`/`time` → `numeric`. Nothing below `api` depends on Spring.
 
