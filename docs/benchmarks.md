@@ -75,25 +75,25 @@ java -Xmx1g -jar target/bond-pricing-engine-0.1.0.jar --spring.profiles.active=c
 | | |
 |---|---|
 | Bonds | **100,000 OK, 0 failed.** The first run had 3 `invalid-bond-terms` failures: `ACTUAL_PAYMENT` requests whose next cash flow was rolled onto settlement. That was an engine bug, fixed in `AI_AUDIT_LOG.md` C13. Those three now price as ex-coupon trades |
-| End to end (read CSV, price, write 55 MB CSV and 90 MB JSON) | **14.9 s, 6,726 bonds/s** |
-| Pricing only, 24 threads | 13.1 s, 7,652 bonds/s |
-| Per-bond latency | **p50 1.56 ms, p99 24.5 ms**, max 367 ms |
+| End to end (read CSV, price, write 55 MB CSV and 90 MB JSON) | **15.4 s, 6,508 bonds/s** |
+| Pricing only, 24 threads | 13.5 s, 7,431 bonds/s |
+| Per-bond latency | **p50 1.60 ms, p99 26.3 ms**, max 401 ms |
 | Schedule cache | 98,000 hits, 2,000 misses |
 | Heap | 1 GB is enough, because input and output are streamed in chunks of 10,000 |
 
-These figures are from the rerun at commit `e39acf6`, after the QuantLib parity fixes (C14, C15). The earlier run at `1624a09` measured 14.8 s, 6,760 bonds/s, p50 1.53 ms and p99 26.1 ms, so the fixes did not change performance beyond run-to-run noise.
+These figures are from the rerun at commit `73ea90f`, after all QuantLib parity fixes (C14, C15, C17). Earlier runs measured 14.8 s, p50 1.53 ms and p99 26.1 ms at `1624a09`, and 14.9 s, p50 1.56 ms and p99 24.5 ms at `e39acf6`. The fixes did not change performance beyond run-to-run noise.
 
-This throughput is lower than JMH's 9,230 bonds/s because the CLI run starts with a cold JVM and includes I/O. The first 2,000 bonds have p50 6.1 ms and p99 223 ms while the JIT warms up; after row 20,000, p50 is 1.54 ms and p99 21.9 ms. Per-bond latency is measured while 24 threads share the cores, so it is higher than the single-thread JMH figures.
+This throughput is lower than JMH's 9,230 bonds/s because the CLI run starts with a cold JVM and includes I/O. The first 2,000 bonds have p50 5.9 ms and p99 269 ms while the JIT warms up; after row 20,000, p50 is 1.58 ms and p99 23.1 ms. Per-bond latency is measured while 24 threads share the cores, so it is higher than the single-thread JMH figures.
 
 Latency by slice, from `out/stress/results.csv`:
 
 | Slice | Count | p50 | p99 |
 |---|---|---|---|
-| PRICE | 50,077 | 0.80 ms | 13.8 ms |
-| YIELD | 49,923 | 2.29 ms | 29.8 ms |
-| MONTHLY frequency | 15,309 | 4.26 ms | 44.7 ms |
-| SCHEDULED discounting | 90,158 | 1.53 ms | 22.3 ms |
-| ACTUAL_PAYMENT discounting | 9,842 | 2.04 ms | 45.5 ms |
+| PRICE | 50,077 | 0.81 ms | 15.5 ms |
+| YIELD | 49,923 | 2.35 ms | 32.1 ms |
+| MONTHLY frequency | 15,309 | 4.32 ms | 50.4 ms |
+| SCHEDULED discounting | 90,158 | 1.56 ms | 24.2 ms |
+| ACTUAL_PAYMENT discounting | 9,842 | 2.09 ms | 47.9 ms |
 
 ### Before and after the ACTUAL_PAYMENT fix (`AI_AUDIT_LOG.md` C3)
 

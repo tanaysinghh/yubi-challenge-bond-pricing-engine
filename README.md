@@ -370,7 +370,7 @@ The report is written to `target/quantlib-parity.txt`. ACT/ACT SEBI is not in Qu
 | 100k batch, parallel, cache on | 10.8 s, **9,230 bonds/s** |
 | 100k batch, parallel, cache off | 18.2 s (**cache speedup 1.68×**) |
 | 100k batch, sequential, cache on | 108.5 s (**parallel speedup 10.0×**) |
-| CLI end to end, 100k bonds, cold JVM, 1 GB heap | 14.9 s, 6,726 bonds/s, p50 1.56 ms, p99 24.5 ms per bond, 100,000/100,000 OK |
+| CLI end to end, 100k bonds, cold JVM, 1 GB heap | 15.4 s, 6,508 bonds/s, p50 1.60 ms, p99 26.3 ms per bond, 100,000/100,000 OK |
 
 `docs/benchmarks.md` has the environment details, the per-iteration data, the latency breakdown by slice, and why the cache only pays off under parallel load.
 
