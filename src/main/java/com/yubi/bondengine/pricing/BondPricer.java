@@ -42,28 +42,43 @@ public final class BondPricer {
 
     public PricingResult priceFromYield(Bond bond, LocalDate settlementDate, BigDecimal yield) {
         Objects.requireNonNull(yield, "yield");
-        return result(discountSchedule(bond, settlementDate), yield, 0);
+        return result(bond, discountSchedule(bond, settlementDate), yield, 0);
     }
 
     public PricingResult priceFromCleanPrice(Bond bond, LocalDate settlementDate, BigDecimal cleanPrice) {
-        Objects.requireNonNull(cleanPrice, "cleanPrice");
+        return priceFromCleanPrice(bond, settlementDate, cleanPrice, PriceBasis.PER_100);
+    }
+
+    public PricingResult priceFromCleanPrice(Bond bond, LocalDate settlementDate, BigDecimal cleanPrice,
+                                             PriceBasis basis) {
         DiscountSchedule schedule = discountSchedule(bond, settlementDate);
-        BigDecimal dirtyTarget = cleanPrice.add(schedule.accruedInterest());
-        YieldSolution solution = solver.solve(schedule, dirtyTarget, initialGuess(bond, schedule, dirtyTarget));
-        return result(schedule, solution.yield(), solution.iterations());
+        YieldSolution solution = solve(bond, schedule, cleanPrice, basis);
+        return result(bond, schedule, solution.yield(), solution.iterations());
     }
 
     public YieldSolution solveYield(Bond bond, LocalDate settlementDate, BigDecimal cleanPrice) {
-        DiscountSchedule schedule = discountSchedule(bond, settlementDate);
-        BigDecimal dirtyTarget = cleanPrice.add(schedule.accruedInterest());
+        return solveYield(bond, settlementDate, cleanPrice, PriceBasis.PER_100);
+    }
+
+    public YieldSolution solveYield(Bond bond, LocalDate settlementDate, BigDecimal cleanPrice, PriceBasis basis) {
+        return solve(bond, discountSchedule(bond, settlementDate), cleanPrice, basis);
+    }
+
+    private YieldSolution solve(Bond bond, DiscountSchedule schedule, BigDecimal cleanPrice, PriceBasis basis) {
+        Objects.requireNonNull(cleanPrice, "cleanPrice");
+        Objects.requireNonNull(basis, "basis");
+        BigDecimal cleanAmount = basis.toAmount(cleanPrice, bond.faceValue());
+        BigDecimal dirtyTarget = cleanAmount.add(schedule.accruedInterest());
         return solver.solve(schedule, dirtyTarget, initialGuess(bond, schedule, dirtyTarget));
     }
 
-    private PricingResult result(DiscountSchedule schedule, BigDecimal yield, int solverIterations) {
+    private PricingResult result(Bond bond, DiscountSchedule schedule, BigDecimal yield, int solverIterations) {
         PriceSensitivity sensitivity = schedule.evaluate(yield);
         BigDecimal dirty = sensitivity.price();
         BigDecimal accrued = schedule.accruedInterest();
         BigDecimal clean = dirty.subtract(accrued);
+        BigDecimal face = bond.faceValue();
+        BigDecimal dv01 = Precision.multiply(sensitivity.firstDerivative(), Precision.ONE_BASIS_POINT).negate();
 
         BigDecimal bump = conventions.effectiveMetricsBump();
         BigDecimal priceDown = schedule.price(Precision.subtract(yield, bump));
@@ -79,11 +94,15 @@ public final class BondPricer {
                 clean,
                 dirty,
                 accrued,
+                PriceBasis.per100(clean, face),
+                PriceBasis.per100(dirty, face),
+                PriceBasis.per100(accrued, face),
                 yield,
                 Precision.divide(sensitivity.timeWeightedPresentValue(), dirty),
                 Precision.divide(sensitivity.firstDerivative(), dirty).negate(),
                 Precision.divide(sensitivity.secondDerivative(), dirty),
-                Precision.multiply(sensitivity.firstDerivative(), Precision.ONE_BASIS_POINT).negate(),
+                dv01,
+                PriceBasis.per100(dv01, face),
                 effectiveDuration,
                 effectiveConvexity,
                 schedule.exCoupon(),

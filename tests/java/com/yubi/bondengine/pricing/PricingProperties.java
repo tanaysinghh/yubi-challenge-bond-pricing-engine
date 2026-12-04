@@ -112,7 +112,8 @@ class PricingProperties {
         BondPricer pricer = pricer(scenario);
         PricingResult priced = pricer.priceFromYield(scenario.bond(), scenario.settlement(), scenario.yield());
 
-        PricingResult solved = pricer.priceFromCleanPrice(scenario.bond(), scenario.settlement(), priced.cleanPrice());
+        PricingResult solved = pricer.priceFromCleanPrice(
+                scenario.bond(), scenario.settlement(), priced.cleanPrice(), PriceBasis.AMOUNT);
 
         assertThat(solved.yieldToMaturity()).isCloseTo(scenario.yield(), within(YIELD_ROUND_TRIP_TOLERANCE));
     }
@@ -125,7 +126,7 @@ class PricingProperties {
                 .cleanPrice().multiply(shock);
         PricingResult solved;
         try {
-            solved = pricer.priceFromCleanPrice(scenario.bond(), scenario.settlement(), clean);
+            solved = pricer.priceFromCleanPrice(scenario.bond(), scenario.settlement(), clean, PriceBasis.AMOUNT);
         } catch (YieldNotFoundException unattainable) {
             Assume.that(false);
             return;

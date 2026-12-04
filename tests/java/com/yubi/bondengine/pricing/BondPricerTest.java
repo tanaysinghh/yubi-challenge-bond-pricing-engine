@@ -108,6 +108,36 @@ class BondPricerTest {
     }
 
     @Test
+    void quotesPer100OfFaceAlongsideAmounts() {
+        Bond bond = IndianCorporateBond.of(new BigDecimal("1000000"), new BigDecimal("0.0895"),
+                LocalDate.of(2013, 11, 13), LocalDate.of(2018, 11, 13));
+
+        PricingResult result = pricer.priceFromYield(bond, LocalDate.of(2016, 1, 15), new BigDecimal("0.09"));
+
+        BigDecimal toPer100 = new BigDecimal("0.0001");
+        assertThat(result.cleanPricePer100()).isCloseTo(result.cleanPrice().multiply(toPer100), within(TIGHT));
+        assertThat(result.dirtyPricePer100()).isCloseTo(result.dirtyPrice().multiply(toPer100), within(TIGHT));
+        assertThat(result.accruedPer100()).isCloseTo(result.accruedInterest().multiply(toPer100), within(TIGHT));
+        assertThat(result.dv01Per100()).isCloseTo(result.dv01().multiply(toPer100), within(TIGHT));
+        assertThat(result.cleanPricePer100()).isBetween(new BigDecimal("99"), new BigDecimal("101"));
+    }
+
+    @Test
+    void yieldFromPricePer100MatchesYieldFromAmount() {
+        Bond bond = IndianCorporateBond.of(new BigDecimal("1000000"), new BigDecimal("0.0895"),
+                LocalDate.of(2013, 11, 13), LocalDate.of(2018, 11, 13));
+        LocalDate settlement = LocalDate.of(2016, 1, 15);
+
+        PricingResult fromPer100 = pricer.priceFromCleanPrice(bond, settlement, new BigDecimal("99.25"));
+        PricingResult fromAmount = pricer.priceFromCleanPrice(bond, settlement, new BigDecimal("992500"),
+                PriceBasis.AMOUNT);
+
+        assertThat(fromPer100.yieldToMaturity()).isEqualByComparingTo(fromAmount.yieldToMaturity());
+        assertThat(fromPer100.cleanPricePer100()).isCloseTo(new BigDecimal("99.25"), within(new BigDecimal("1e-25")));
+        assertThat(fromPer100.cleanPrice()).isCloseTo(new BigDecimal("992500"), within(new BigDecimal("1e-21")));
+    }
+
+    @Test
     void indianPresetIsExCouponFromTheDayAfterTheRecordDate() {
         Bond bond = IndianCorporateBond.of(new BigDecimal("1000000"), new BigDecimal("0.09"),
                 LocalDate.of(2024, 9, 10), LocalDate.of(2029, 9, 10));
@@ -143,7 +173,7 @@ class BondPricerTest {
         LocalDate settlement = LocalDate.of(2024, 1, 15);
 
         PricingResult result = pricer.priceFromYield(bond, settlement, new BigDecimal("-0.01"));
-        PricingResult solved = pricer.priceFromCleanPrice(bond, settlement, result.cleanPrice());
+        PricingResult solved = pricer.priceFromCleanPrice(bond, settlement, result.cleanPrice(), PriceBasis.AMOUNT);
 
         assertThat(result.dirtyPrice()).isGreaterThan(sumOfCashFlows(result.cashFlows()));
         assertThat(solved.yieldToMaturity()).isCloseTo(new BigDecimal("-0.01"), within(new BigDecimal("1e-18")));
@@ -164,7 +194,7 @@ class BondPricerTest {
         BigDecimal tiny = new BigDecimal("1e-12");
 
         PricingResult priced = pricer.priceFromYield(bond, settlement, tiny);
-        PricingResult solved = pricer.priceFromCleanPrice(bond, settlement, priced.cleanPrice());
+        PricingResult solved = pricer.priceFromCleanPrice(bond, settlement, priced.cleanPrice(), PriceBasis.AMOUNT);
 
         assertThat(priced.dirtyPrice()).isLessThan(sumOfCashFlows(priced.cashFlows()));
         assertThat(solved.yieldToMaturity()).isCloseTo(tiny, within(new BigDecimal("1e-19")));
@@ -182,7 +212,7 @@ class BondPricerTest {
         LocalDate settlement = LocalDate.of(2025, 6, 30);
 
         PricingResult par = pricer.priceFromYield(bond, settlement, new BigDecimal("0.04"));
-        PricingResult solved = pricer.priceFromCleanPrice(bond, settlement, new BigDecimal("850"));
+        PricingResult solved = pricer.priceFromCleanPrice(bond, settlement, new BigDecimal("850"), PriceBasis.AMOUNT);
         PricingResult repriced = pricer.priceFromYield(bond, settlement, solved.yieldToMaturity());
 
         assertThat(par.dirtyPrice()).isCloseTo(new BigDecimal("1000"), within(new BigDecimal("1e-26")));
@@ -197,7 +227,7 @@ class BondPricerTest {
         LocalDate settlement = LocalDate.of(2025, 3, 1);
 
         PricingResult priced = pricer.priceFromYield(bond, settlement, new BigDecimal("0.5"));
-        PricingResult solved = pricer.priceFromCleanPrice(bond, settlement, priced.cleanPrice());
+        PricingResult solved = pricer.priceFromCleanPrice(bond, settlement, priced.cleanPrice(), PriceBasis.AMOUNT);
 
         assertThat(priced.dirtyPrice()).isBetween(new BigDecimal("100"), new BigDecimal("500"));
         assertThat(solved.yieldToMaturity()).isCloseTo(new BigDecimal("0.5"), within(new BigDecimal("1e-18")));
