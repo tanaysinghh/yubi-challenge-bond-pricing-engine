@@ -17,6 +17,11 @@ abstract class AbstractThirty360 implements DayCountConvention {
     protected abstract AdjustedDays adjustDays(AccrualPeriod period);
 
     @Override
+    public final boolean measuresIrregularPeriodsInOwnDays() {
+        return true;
+    }
+
+    @Override
     public final long dayCount(AccrualPeriod period) {
         LocalDate start = period.start();
         LocalDate end = period.end();

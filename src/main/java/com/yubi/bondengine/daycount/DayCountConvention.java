@@ -11,6 +11,10 @@ public interface DayCountConvention {
 
     BigDecimal yearFraction(AccrualPeriod period);
 
+    default boolean measuresIrregularPeriodsInOwnDays() {
+        return false;
+    }
+
     default long dayCount(LocalDate start, LocalDate end) {
         return dayCount(AccrualPeriod.of(start, end));
     }

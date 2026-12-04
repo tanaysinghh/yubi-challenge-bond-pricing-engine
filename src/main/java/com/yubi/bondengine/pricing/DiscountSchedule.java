@@ -70,9 +70,7 @@ public final class DiscountSchedule implements PriceFunction {
                 && !settlementDate.isBefore(bond.exCouponDate(period.accrualEndDate()));
         BigDecimal accrued = exCoupon ? Precision.subtract(grossAccrued, period.couponAmount()) : grossAccrued;
 
-        BigDecimal currentLength = cycle.couponPeriodsBetween(period.accrualStartDate(), period.accrualEndDate());
-        BigDecimal remainingShare = BigDecimal.ONE.subtract(elapsedShare(period, settlementDate, elapsedYearFraction));
-        BigDecimal time = Precision.multiply(currentLength, remainingShare);
+        BigDecimal time = periodsRemaining(bond, cycle, period, settlementDate, elapsedYearFraction);
 
         List<CashFlow> remaining = new ArrayList<>();
         List<BigDecimal> times = new ArrayList<>();
@@ -81,7 +79,7 @@ public final class DiscountSchedule implements PriceFunction {
         times.add(time);
         lengths.add(time);
         for (CashFlow flow : schedule.subList(current + 1, schedule.size())) {
-            BigDecimal length = cycle.couponPeriodsBetween(flow.accrualStartDate(), flow.accrualEndDate());
+            BigDecimal length = couponPeriods(bond, cycle, flow.accrualStartDate(), flow.accrualEndDate());
             time = Precision.add(time, length);
             if (paidToSeller(flow, settlementDate)) {
                 accrued = Precision.subtract(accrued, flow.couponAmount());
@@ -222,16 +220,46 @@ public final class DiscountSchedule implements PriceFunction {
                 + "; the bond has no remaining cash flows");
     }
 
-    private static BigDecimal elapsedShare(CashFlow period, LocalDate settlementDate, BigDecimal elapsedYearFraction) {
-        if (period.yearFraction().signum() > 0) {
-            BigDecimal share = Precision.divide(elapsedYearFraction, period.yearFraction());
+    private static BigDecimal periodsRemaining(Bond bond, CouponCycle cycle, CashFlow period, LocalDate settlementDate,
+                                               BigDecimal elapsedYearFraction) {
+        LocalDate start = period.accrualStartDate();
+        LocalDate end = period.accrualEndDate();
+        int index = cycle.periodIndexOnOrBefore(settlementDate);
+        LocalDate notionalStart = cycle.dateAt(index);
+        LocalDate notionalEnd = cycle.dateAt(index + 1);
+        LocalDate pieceStart = notionalStart.isAfter(start) ? notionalStart : start;
+        LocalDate pieceEnd = notionalEnd.isBefore(end) ? notionalEnd : end;
+        if (pieceStart.equals(start) && pieceEnd.equals(end)) {
+            BigDecimal remainingShare = BigDecimal.ONE.subtract(
+                    elapsedShare(start, end, settlementDate, elapsedYearFraction, period.yearFraction()));
+            return Precision.multiply(couponPeriods(bond, cycle, start, end), remainingShare);
+        }
+        BigDecimal pieceElapsed = bond.dayCount().yearFraction(AccrualPeriod.of(pieceStart, settlementDate, cycle));
+        BigDecimal pieceLength = bond.dayCount().yearFraction(AccrualPeriod.of(pieceStart, pieceEnd, cycle));
+        BigDecimal remainingShare = BigDecimal.ONE.subtract(
+                elapsedShare(pieceStart, pieceEnd, settlementDate, pieceElapsed, pieceLength));
+        return Precision.add(
+                Precision.multiply(couponPeriods(bond, cycle, pieceStart, pieceEnd), remainingShare),
+                couponPeriods(bond, cycle, pieceEnd, end));
+    }
+
+    private static BigDecimal couponPeriods(Bond bond, CouponCycle cycle, LocalDate start, LocalDate end) {
+        if (bond.dayCount().measuresIrregularPeriodsInOwnDays() && !cycle.isRegularPeriod(start, end)) {
+            return Precision.multiply(bond.dayCount().yearFraction(AccrualPeriod.of(start, end, cycle)),
+                    BigDecimal.valueOf(bond.frequency().paymentsPerYear()));
+        }
+        return cycle.couponPeriodsBetween(start, end);
+    }
+
+    private static BigDecimal elapsedShare(LocalDate start, LocalDate end, LocalDate settlementDate,
+                                           BigDecimal elapsedYearFraction, BigDecimal yearFraction) {
+        if (yearFraction.signum() > 0) {
+            BigDecimal share = Precision.divide(elapsedYearFraction, yearFraction);
             if (share.signum() >= 0 && share.compareTo(BigDecimal.ONE) < 0) {
                 return share;
             }
         }
-        return Precision.ratio(
-                ChronoUnit.DAYS.between(period.accrualStartDate(), settlementDate),
-                ChronoUnit.DAYS.between(period.accrualStartDate(), period.accrualEndDate()));
+        return Precision.ratio(ChronoUnit.DAYS.between(start, settlementDate), ChronoUnit.DAYS.between(start, end));
     }
 
     private static CashFlow withoutCoupon(CashFlow flow) {
