@@ -298,3 +298,9 @@ The two genuine convention differences are aligned by one comparison setting eac
   - Aligned reference: QuantLib's `ActualActual(ISMA)` evaluated on each cycle notional period, with ACT/ACT ICMA long stubs split at the cycle date for the coupon amount.
 
 A row is flagged only when the aligned value and plain QuantLib differ by more than 1e-9, and it is then compared with the aligned value at the same tolerances. On the other 478 bonds the aligned computation reproduces plain QuantLib. That gives an independent check that the alignment changes nothing else. The report also prints each flagged bond's raw deviation from plain QuantLib, so the size of each convention difference stays visible.
+
+### C17. The C15 fix let a 30/360 stub have zero length
+- **Wrong:** After C15, an irregular 30/360 period is measured as its 30/360 day count × f/360. Under 30/360 a one-day period from the 30th to the 31st has zero days, so a one-day stub got a discount time of zero. With one flow remaining, the simple-interest domain bound `−f/t` then divided by zero. This is the B5 trap again, one level up: I had guarded the elapsed-share ratio against 30/360 degeneracy but not the period length itself.
+- **Diagnosed:** `SettlementProperties` (10,000 tries) failed on a fresh random seed during the final `./mvnw clean verify`. The earlier green run had not drawn this case. Shrunk sample: a 30U/360 annual bond, issued 2018-01-30, maturing 2018-01-31 and settled on issue.
+- **Fix:** When the 30/360 length of an irregular period is not positive, `DiscountSchedule.couponPeriods` falls back to the actual-day ICMA geometry, which is always positive for a non-empty period. QuantLib parity is unchanged, because no reference bond has a zero-day 30/360 stub.
+- **Test:** `DiscountScheduleTest.thirty360StubWithZero30360DaysFallsBackToActualDaysAndStillPrices` pins the shrunk sample: it prices at exactly 1,000 at a zero yield. The property passed five further random-seed runs.
