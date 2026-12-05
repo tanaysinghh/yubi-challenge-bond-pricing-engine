@@ -79,7 +79,7 @@ Run 1, the faster link:
 
 On run 2's slower link, the build alone took 395 s, and 318 s of that was downloading.
 
-**Estimate, not measured:** on a 10 MB/s link the fully cold path should take roughly 1–1.5 minutes. About 140 s of run 1's build is downloading, and everything else takes about 40 s. The runtime image is 345 MB uncompressed. `docs/benchmarks.md` has the details.
+**Estimate, not measured:** on a 10 MB/s link the fully cold path should take roughly 60–90 s. About 140 s of run 1's build is downloading, and everything else takes about 40 s. The runtime image is 345 MB uncompressed. `docs/benchmarks.md` has the details.
 
 ## Web UI (optional)
 
@@ -254,8 +254,8 @@ Such a flow is handled exactly like an ex-coupon trade: its coupon is dropped fr
 ## API
 
 All decimals are returned as strings, and inputs accept strings or numbers. Errors are RFC 7807 `application/problem+json`:
-- **400** for malformed JSON, unknown fields and validation failures, with a field list;
-- **422** for well-formed requests that cannot be priced: an unknown convention, invalid bond terms, or no yield found.
+- **400** for malformed JSON, unknown fields and validation failures, with a field list, and for an unknown convention, with the supported values;
+- **422** for well-formed requests that cannot be priced: invalid bond terms, or no yield found.
 
 A 500 is returned only for an unexpected internal failure; bad input never produces one.
 
