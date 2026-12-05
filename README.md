@@ -2,7 +2,7 @@
 
 Yubi Engineering Campus Challenge, Problem 1.
 
-This engine prices fixed-coupon bonds with `BigDecimal` arithmetic at 34 significant digits. It computes:
+I built this engine to price fixed-coupon bonds with `BigDecimal` arithmetic at 34 significant digits. It computes:
 - a price from a yield, and a yield from a clean price;
 - accrued interest;
 - Macaulay and modified duration, convexity and DV01, plus effective duration and convexity as a bump-and-reprice cross-check;
@@ -11,7 +11,7 @@ This engine prices fixed-coupon bonds with `BigDecimal` arithmetic at 34 signifi
 It supports six day-count conventions, holiday calendars, business-day adjustment, stubs, end-of-month rolling, ex-coupon periods, and the SEBI rules for Indian corporate bonds.
 
 The same jar runs in two modes:
-- a **REST API** (Spring Boot), optionally with a small **web UI** on the same port;
+- a **REST API** (Spring Boot);
 - a **batch CLI**, which prices a CSV or JSON file in parallel and writes `out/results.csv` and `out/results.json`.
 
 ## Run it
@@ -51,13 +51,12 @@ The second command runs the CLI. The third serves the API on port 8080. On Windo
 | `make test` | `./mvnw -B clean verify` |
 | `make stress-test` | The same, with the heavy pricing properties raised from 1,000 to 10,000 tries |
 | `make bench` | JMH benchmarks (`-Pbench`), writing `target/jmh-results.json` |
-| `make serve` | Web UI and API on `http://localhost:8080` (builds the `UI=on` image) |
-| `make build-ui` | `./mvnw -B clean verify -Pui`: the jar with the web UI in it |
+| `make serve` | Builds the image and serves the REST API on port 8080 |
 | `make stress` | Generates 100,000 bonds and prices them with the CLI |
 
 ### Measured
 
-Two cold builds, with no build cache and no Maven repository, on the same machine but over different network conditions:
+I made two cold builds, with no build cache and no Maven repository, on the same machine but over different network conditions:
 - **Run 1** was in Phase 3, on a link of about 0.5 MB/s, measured from the 196 MB Maven image pull.
 - **Run 2** was in Phase 5, on a slower link of about 0.2 MB/s. That figure is inferred: the same dependency download took 318 s instead of 136 s.
 
@@ -81,57 +80,30 @@ On run 2's slower link, the build alone took 395 s, and 318 s of that was downlo
 
 **Estimate, not measured:** on a 10 MB/s link the fully cold path should take roughly 60–90 s. About 140 s of run 1's build is downloading, and everything else takes about 40 s. The runtime image is 345 MB uncompressed. `docs/benchmarks.md` has the details.
 
-## Web UI (optional)
-
-```bash
-make serve
-```
-
-`make serve` builds the image with `--build-arg UI=on` and serves the UI and the API together on `http://localhost:8080`. The page is one screen, written in React 19 with Vite 8 and TypeScript 6 (`frontend/`), and has no UI library or chart library. It contains:
-- **Bond form:** a preset selector (`IndianCorporateBond (SEBI)` or `Generic (ICMA)`), face value, coupon, frequency, day count, issue and maturity dates, settlement date, and a toggle between price from yield and yield from price.
-- **Results:** clean, dirty and accrued per 100, yield, Macaulay and modified duration, convexity and DV01. Hover a figure to see all 34 digits.
-- **Cash flows:** the table of remaining cash flows from `POST /api/v1/price` or `/yield`.
-- **Price against yield:** an SVG chart of clean price across ±300 bp, from one `POST /api/v1/batch` call of 41 items. It has a crosshair tooltip, arrow-key navigation and a data table.
-- **Errors:** RFC 7807 problems appear inline. The title and detail go in a banner, and each field error goes under its input.
-
-Percentages are converted to the API's fractions by moving the decimal point in the string, never through a JavaScript number (`AI_AUDIT_LOG.md` C18).
-
-The UI is opt-in because a cold Node build costs more than the default build can absorb. On this machine:
-- **Maven:** `./mvnw -Pui` adds 74 s cold (Node download plus `npm ci`) and 2.7 s warm.
-- **Docker:** the `UI=on` image adds a 121 s Node image pull and a 45 s `npm ci`.
-
-With the default `UI=off`, the Node stage is an empty `scratch` stage that BuildKit never builds. The default image, `make run` and the container's CLI command are unchanged, and an A/B of the old and new Dockerfiles measured the same time (median 41.5 s vs 42.3 s with the dependency layer cached).
-
-| Way to run it | Command |
-|---|---|
-| Docker | `make serve`, or `docker build --build-arg UI=on -t bond-pricing-engine:ui .` then `docker run --rm -p 8080:8080 bond-pricing-engine:ui --spring.profiles.active=server` |
-| Host jar | `./mvnw clean verify -Pui` (downloads Node 24.23.0 into `frontend/node/`), then `java -jar target/bond-pricing-engine-0.1.0.jar` |
-| Development | Start the API, then run `npm ci` and `npm run dev` in `frontend/`. Vite serves on `http://localhost:5173` and proxies `/api` to port 8080 |
-
 ## Architecture
 
 ```mermaid
 flowchart LR
-    subgraph Entry["Entry points (one jar)"]
-        REST["api<br/>PricingController<br/>ProblemHandler"]
-        CLI["cli<br/>CliCommand<br/>BatchFileRunner"]
+    subgraph entry["Entry points, one jar"]
+        REST["REST API<br/>PricingController<br/>ProblemHandler"]
+        CLI["Batch CLI<br/>CliCommand<br/>BatchFileRunner"]
     end
-    subgraph App["Application"]
-        SVC["PricingService<br/>validate → map → price"]
+    subgraph app["Application"]
+        SVC["PricingService<br/>validate, map, price"]
         MAP["RequestMapper<br/>ConventionParser"]
     end
-    subgraph Batch["batch"]
+    subgraph batch["Batch"]
         ENG["BatchPricingEngine<br/>fixed pool, ordered results"]
         RP["RequestPricer"]
-        CACHE["CachingScheduleProvider<br/>Caffeine, bounded"]
+        CACHE["CachingScheduleProvider<br/>bounded Caffeine cache"]
     end
-    subgraph Core["Pricing core (no Spring)"]
+    subgraph core["Pricing core, no Spring"]
         PR["pricing<br/>BondPricer, DiscountSchedule, YieldSolver"]
         SCH["schedule<br/>CashFlowScheduleGenerator"]
         DOM["domain<br/>Bond, presets, PricingResult"]
         DC["daycount"]
         CAL["calendar"]
-        TIME["time"]
+        TIM["time"]
         NUM["numeric<br/>Precision, BigMath"]
     end
     REST --> SVC
@@ -146,8 +118,8 @@ flowchart LR
     PR --> DOM
     DOM --> DC
     DOM --> CAL
-    DC --> TIME
-    TIME --> NUM
+    DC --> TIM
+    TIM --> NUM
     PR --> NUM
 ```
 
@@ -163,7 +135,6 @@ flowchart LR
 | `batch` | `BatchPricingEngine`, `BatchRun`/`BatchOutcome`, `CachingScheduleProvider`/`ScheduleKey`, `RequestPricer` and `PricingRequest` |
 | `api` | The controller, DTOs, Bean Validation constraints, request and response mappers, RFC 7807 problem mapping, and the decimal-as-string JSON module |
 | `cli` | `CliCommand` (`cli` profile), streaming CSV/JSON input, the result writers, `RunSummary` and `StressDataGenerator` |
-| `frontend/` (optional) | The React page. It calls `/api/v1` only, and `-Pui` or `UI=on` builds it into `static/` in the jar |
 
 Dependencies point one way: entry points → `api` services → `batch` → `pricing` → `schedule` → `domain` → `daycount`/`calendar`/`time` → `numeric`. Nothing below `api` depends on Spring.
 
@@ -186,7 +157,7 @@ Dependencies point one way: entry points → `api` services → `batch` → `pri
 - Each item runs inside its own `try`. A failure becomes that item's `ERROR` outcome with a problem type, and never affects another item.
 - Per-item latency is recorded in nanoseconds. `BatchRun` reports p50 and p99 by nearest rank.
 
-**Why not virtual threads?** Pricing is CPU-bound BigDecimal arithmetic with no blocking I/O. Virtual threads help when tasks wait; here they would only add scheduling overhead on the same number of carrier threads. A pool sized to the cores gives full CPU use and a hard bound on concurrency.
+**Why not virtual threads?** Pricing is CPU-bound BigDecimal arithmetic with no blocking I/O. Virtual threads help when tasks wait; here they would only add scheduling overhead on the same number of carrier threads. I chose a pool sized to the cores because it gives full CPU use and a hard bound on concurrency.
 
 **Schedule cache.** `CachingScheduleProvider` is a bounded Caffeine cache (50,000 entries by default).
 - It is keyed by `ScheduleKey`, an immutable record of exactly the terms that define a schedule: face, coupon, frequency, dates, day count, both business-day conventions, calendar, EOM, stub and the redemption-accrual flag.
@@ -325,7 +296,7 @@ curl -s localhost:8080/actuator/health
 | Ex-coupon | N business days, or N calendar days back to a record date |
 | Indian corporate preset | SEBI circular CIR/IMD/DF-1/122/2016: ACT/ACT SEBI, annual, NSE, Following coupons, Preceding redemption with accrual to it, T+1, 15-calendar-day record date |
 
-`AI_AUDIT_LOG.md` records every convention ambiguity, the standard chosen for it, and each flaw found in AI-generated logic.
+`AI_AUDIT_LOG.md` records every convention ambiguity, the standard I chose for it, and each flaw found in AI-generated logic.
 
 ## Numeric policy
 
@@ -356,7 +327,7 @@ curl -s localhost:8080/actuator/health
 - **QuantLib parity:** 500 generated bonds against QuantLib 1.44 (see below).
 - **CLI:** the sample file end to end (50 bonds, 46 OK, 4 expected failures, known values), chunked output equal to single-chunk output, malformed rows, an unknown header, stress-generator determinism, and the `cli` profile booting with no web server.
 
-`PricingProperties` is the most expensive class. At 10,000 tries it alone took 87 s, which pushed the build past 90 s, so it is tagged `heavy` and runs at 1,000 tries by default. To run it at 10,000:
+`PricingProperties` is the most expensive class. At 10,000 tries it alone took 87 s, which pushed the build past 90 s, so I tagged it `heavy`, and it runs at 1,000 tries by default. To run it at 10,000:
 
 ```bash
 ./mvnw clean verify -Pstress
@@ -396,7 +367,7 @@ The report is written to `target/quantlib-parity.txt`. ACT/ACT SEBI is not in Qu
 
 ## Benchmarks
 
-`make bench` (or `./mvnw verify -Pbench`) runs JMH 1.37 from `benchmarks/java`. Measured on an i7-13700HX with 24 threads and JDK 21.0.5:
+`make bench` (or `./mvnw verify -Pbench`) runs JMH 1.37 from `benchmarks/java`. I measured these on an i7-13700HX with 24 threads and JDK 21.0.5:
 
 | Benchmark | Result |
 |---|---|
