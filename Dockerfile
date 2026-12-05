@@ -1,23 +1,8 @@
-ARG UI=off
-
-FROM node:24.23.0-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS ui-on
-WORKDIR /ui
-COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./
-RUN npm ci --no-audit --no-fund
-COPY frontend/ ./
-RUN npm run build
-
-FROM scratch AS ui-off
-WORKDIR /ui/dist
-
-FROM ui-${UI} AS ui
-
 FROM maven:3.9.16-eclipse-temurin-21-alpine@sha256:308cba8b638ed7e4658cea3f8399066219466211c805f6d5728c3c9c7614661b AS build
 WORKDIR /workspace
 COPY pom.xml ./
 RUN mvn -B -ntp dependency:go-offline
 COPY src/ src/
-COPY --from=ui /ui/dist/ src/main/resources/static/
 COPY tests/ tests/
 COPY data/ data/
 RUN mvn -B -ntp clean verify \

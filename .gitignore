@@ -26,7 +26,3 @@ data/stress-bonds.csv
 
 __pycache__/
 *.pyc
-
-frontend/node_modules/
-frontend/node/
-frontend/dist/
