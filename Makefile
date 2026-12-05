@@ -1,4 +1,4 @@
-IMAGE ?= bond-pricing-engine:latest
+IMAGE ?= bond-pricing-engine
 UI_IMAGE ?= bond-pricing-engine:ui
 PORT ?= 8080
 STRESS_COUNT ?= 100000
