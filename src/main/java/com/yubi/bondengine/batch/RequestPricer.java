@@ -35,8 +35,4 @@ public final class RequestPricer {
                     request.priceBasis());
         };
     }
-
-    public ScheduleProvider schedules() {
-        return schedules;
-    }
 }

@@ -1,6 +1,5 @@
 package com.yubi.bondengine.batch;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 
@@ -20,12 +19,6 @@ public record BatchRun<R>(List<BatchOutcome<R>> outcomes, long wallNanos, int pa
 
     public long failed() {
         return count() - succeeded();
-    }
-
-    public long[] sortedLatencies() {
-        long[] latencies = outcomes.stream().mapToLong(BatchOutcome::latencyNanos).toArray();
-        Arrays.sort(latencies);
-        return latencies;
     }
 
     public static long percentile(long[] sorted, double percentile) {
