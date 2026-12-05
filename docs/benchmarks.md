@@ -125,7 +125,7 @@ Two cold builds were made on this machine, with no build cache and no Maven repo
 | Fully cold on a 10 MB/s link | about 60–90 s (**estimate, not measured**) | |
 | Rebuild after a source change | 33 s | 42 s (median of 4, from the A/B below) |
 
-Run 1 was made before Phase 4 added tests, so its suite was smaller. Run 2 ran 365 tests. The suite has since grown to 368 (`AI_AUDIT_LOG.md` C20).
+Run 1 was made before Phase 4 added tests, so its suite was smaller. Run 2 ran 365 tests. The suite has since grown to 370 (`AI_AUDIT_LOG.md` C20 and C21).
 
 The 50-bond sample in the container: 287 ms end to end, p50 24 ms and p99 183 ms. That is entirely cold-JVM time, because 50 bonds is too few to warm the JIT.
 
