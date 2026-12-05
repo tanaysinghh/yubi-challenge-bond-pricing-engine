@@ -110,7 +110,7 @@ Absolute p50 values from different runs on this laptop are not directly comparab
 
 Two cold builds were made on this machine, with no build cache and no Maven repository. The network conditions differed:
 - **Run 1 (Phase 3):** about 0.5 MB/s, measured from the 196 MB Maven image pull. This run started fully cold, without base images.
-- **Run 2 (Phase 5, after the UI stage was added):** about 0.2 MB/s, inferred from the same `go-offline` download taking 318 s instead of 136 s. The base images were already present, so they were not pulled again.
+- **Run 2 (Phase 5):** about 0.2 MB/s, inferred from the same `go-offline` download taking 318 s instead of 136 s. The base images were already present, so they were not pulled again.
 
 | Step | Run 1 (about 0.5 MB/s) | Run 2 (about 0.2 MB/s) |
 |---|---|---|
@@ -123,43 +123,13 @@ Two cold builds were made on this machine, with no build cache and no Maven repo
 | **Build + run, base images present** | **178 s** | not timed |
 | **Fully cold, pulls included** | **666 s** | not measured |
 | Fully cold on a 10 MB/s link | about 60–90 s (**estimate, not measured**) | |
-| Rebuild after a source change | 33 s | 42 s (median of 4, from the A/B below) |
+| Rebuild after a source change | 33 s | 42 s (median of 4 runs) |
 
 Run 1 was made before Phase 4 added tests, so its suite was smaller. Run 2 ran 365 tests. The suite has since grown to 370 (`AI_AUDIT_LOG.md` C20 and C21).
 
 The 50-bond sample in the container: 287 ms end to end, p50 24 ms and p99 183 ms. That is entirely cold-JVM time, because 50 bonds is too few to warm the JIT.
 
 The first Dockerfile took 505 s to build on the same connection. `AI_AUDIT_LOG.md` C12 explains the redesign.
-
-### Effect of the optional web UI on build time
-
-The UI (`README.md`, Web UI) is built only with `-Pui` or `--build-arg UI=on`.
-
-| Default build, UI off | Time |
-|---|---|
-| New steps: `ui-off` (`FROM scratch`, `WORKDIR /ui/dist`) and `COPY --from=ui` | 0.0 s each |
-| Node image pulled or `npm` run | never: no `ui-on` step appears in the build log |
-| A/B, old vs new Dockerfile, dependency layer cached, test layer invalidated (4 runs each) | old 43.4 / 41.1 / 41.8 / 41.0 s (median 41.5 s); new 42.3 / 39.8 / 96.6 / 42.4 s (median 42.3 s; the 96.6 s run is an outlier) |
-| `docker build --no-cache`, base images present | 395 s: run 2 in the table above, on the slower link of about 0.2 MB/s |
-
-Building on the host, without tests:
-
-| `./mvnw clean package -DskipTests` | Time |
-|---|---|
-| Default | 9.1 s |
-| `-Pui`, cold (downloads Node 24.23.0, then `npm ci` of 24 packages) | 83 s (+74 s) |
-| `-Pui`, warm | 11.8 s (+2.7 s) |
-
-UI image, `--build-arg UI=on`:
-
-| Step | Time |
-|---|---|
-| Pull `node:24.23.0-alpine` | 121 s |
-| `npm ci` | 45 s |
-| `npm run build` (`tsc --noEmit`, then the Vite build: 233 kB of JS, 73 kB gzipped) | 1.8 s |
-| Whole image build, Node image present, dependency layer cached | 90 s |
-
-A cold `-Pui` or `UI=on` build adds more than the roughly 30 s the default build could absorb. That is why the UI is opt-in.
 
 ## Verified against QuantLib
 
