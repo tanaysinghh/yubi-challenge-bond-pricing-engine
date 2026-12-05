@@ -106,6 +106,27 @@ class YieldEndpointTest {
     }
 
     @Test
+    void cleanPriceThatMakesTheDirtyPriceMinusFaceIsUnattainableNotAnInternalError() throws Exception {
+        String bond = """
+                {"faceValue": "100", "couponRate": "1", "frequency": "ANNUAL", "dayCount": "ACT/365F",
+                 "stubConvention": "LONG_FIRST", "exCouponDays": 365, "exCouponDayType": "CALENDAR_DAYS",
+                 "issueDate": "2025-03-01", "maturityDate": "2027-06-15"}""";
+        JsonNode priced = json.readTree(mvc.perform(post("/api/v1/price").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"bond": %s, "settlementDate": "2025-06-14", "yield": "0.05"}""".formatted(bond)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        BigDecimal accrued = new BigDecimal(priced.get("accruedInterest").asText());
+        BigDecimal cleanPrice = new BigDecimal("-100").subtract(accrued);
+        assertThat(cleanPrice.signum()).isPositive();
+
+        postYield("""
+                {"bond": %s, "settlementDate": "2025-06-14", "cleanPrice": "%s"}"""
+                .formatted(bond, cleanPrice.toPlainString()))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.type").value("/problems/yield-not-found"));
+    }
+
+    @Test
     void discountDateModeChangesTheYield() throws Exception {
         String bond = """
                 {"faceValue": "1000", "couponRate": "0.08", "frequency": "ANNUAL",

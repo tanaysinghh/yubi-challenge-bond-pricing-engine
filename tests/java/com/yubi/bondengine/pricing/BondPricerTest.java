@@ -439,6 +439,19 @@ class BondPricerTest {
     }
 
     @Test
+    void nonPositiveDirtyTargetHasNoYieldEvenWhenItCancelsTheFaceValue() {
+        Bond bond = fivePercentSemiAnnual().build();
+        LocalDate onIssue = LocalDate.of(2024, 1, 15);
+
+        for (String cleanAmount : List.of("-1000", "-500", "0")) {
+            assertThatThrownBy(() -> pricer.priceFromCleanPrice(bond, onIssue, new BigDecimal(cleanAmount),
+                    PriceBasis.AMOUNT))
+                    .isInstanceOf(YieldNotFoundException.class)
+                    .hasMessageContaining("non-positive");
+        }
+    }
+
+    @Test
     void rejectsYieldOutsideTheDiscountingDomain() {
         assertThatThrownBy(() -> pricer.priceFromYield(fivePercentSemiAnnual().build(),
                 LocalDate.of(2025, 3, 1), new BigDecimal("-2")))

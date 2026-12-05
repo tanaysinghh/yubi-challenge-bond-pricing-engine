@@ -74,6 +74,9 @@ public final class BondPricer {
         Objects.requireNonNull(basis, "basis");
         BigDecimal cleanAmount = basis.toAmount(cleanPrice, bond.faceValue());
         BigDecimal dirtyTarget = cleanAmount.add(schedule.accruedInterest());
+        if (dirtyTarget.signum() <= 0) {
+            throw new YieldNotFoundException("No yield exists for a non-positive price: " + dirtyTarget);
+        }
         return solver.solve(schedule, dirtyTarget, initialGuess(bond, schedule, dirtyTarget));
     }
 
