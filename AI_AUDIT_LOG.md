@@ -4,7 +4,7 @@ This log records every flawed assumption or bug found in AI-generated logic, plu
 
 **AI tools used.**
 - **Claude Code** generated the implementation, the tests, the build files and the first drafts of these documents, working under my direction in my repository. It also ran most of the checks that exposed its own mistakes: tests, the stress runs, the QuantLib comparison and the headless-browser check.
-- **Claude** reviewed designs and conventions with me.
+- **Claude (chat)** reviewed designs, conventions and run reports with me.
 
 Where an entry says Claude Code did something, the flawed logic came from Claude Code. Where it says "I", it records my own decision, review or check, usually carried out through Claude Code.
 
@@ -59,7 +59,7 @@ Each entry has the same fields: **what was wrong / ambiguous**, **how it was dia
 | Business days, `addBusinessDays(d, 0)` | Return `d` unchanged, or roll? | Roll forward to a business day, since T+0 settlement cannot land on a holiday. |
 | NSE calendar data | Trading holidays or settlement holidays? Years covered? | NSE equity **trading** holidays for 2024–2026 from the official circular lists, cross-checked against two secondary sources for 2026. Other years fall back to weekends only. A production engine should use the RBI/CCIL settlement calendar. |
 
-**Update (Phase 2 review):** the 2024 NSE rows were removed because I couldn't verify them. 2025–2026 remain. As before, these are trading holidays and only approximate settlement holidays.
+**Update (Phase 2 review):** my review decision was to remove the 2024 NSE rows, because I couldn't verify them (commit `4dce7b9`). 2025–2026 remain. As before, these are trading holidays and only approximate settlement holidays.
 
 ---
 
@@ -73,6 +73,8 @@ Each entry has the same fields: **what was wrong / ambiguous**, **how it was dia
 | Redemption date on a holiday | Pay on the previous working day (Preceding), with interest accrued up to that date. | Same circular. Implemented as `Bond.maturityBusinessDayConvention` plus `accrueToAdjustedMaturity`. |
 | Leap-year basis | ACT/ACT SEBI: a one-year period containing 29 Feb uses a 366-day basis for every coupon period inside it, whatever the frequency. | Same circular. The example bond (issue 13-11-2013, maturity 13-11-2018, 8.95%, face 10,00,000) pays 89,500 every year. That includes the 366-day year 2015-16 and the Sunday coupon of 13-11-2016, paid on 14-11-2016. |
 | India preset | `IndianCorporateBond`: ACT/ACT SEBI, annual, NSE calendar, Following coupons, Preceding redemption with accrual to it, T+1. | My review decision. |
+
+These four rows are my review decisions. The SEBI holiday rules and the preset are in commit `1c4e650`, and the decisions were recorded in commit `0a63ebe`.
 
 ### B1. ACT/ACT SEBI: where is the boundary of "the one-year period"?
 - **Ambiguous:** "if 29 Feb falls within the one-year period" doesn't say which dates count as inside.
@@ -247,7 +249,12 @@ Each entry has the same fields: **what was wrong / ambiguous**, **how it was dia
   - In `ACTUAL_PAYMENT` mode the engine threw instead of pricing.
 
   Both followed from Claude Code's assumption that a payment date is never earlier than its accrual date.
-- **Diagnosed:** The 100k stress run had 3 `invalid-bond-terms` failures, all `ACTUAL_PAYMENT` requests whose coupon was rolled back onto settlement. In review I classed them as an engine bug, not intended behaviour. A new jqwik property (`SettlementProperties`) reproduced the `SCHEDULED` overpricing within 6 tries on the old code. Its shrunk sample: a monthly bond whose Saturday 2018-02-03 coupon is paid Friday 2018-02-02 and settled that same Friday, which the old code credited to the buyer.
+- **Diagnosed:** The 100k stress run had 3 `invalid-bond-terms` failures, all `ACTUAL_PAYMENT` requests whose coupon was rolled back onto settlement.
+  - Claude Code proposed two ways forward: change the stress generator so that it no longer produced such bonds, or keep the three failures as a demonstration of failure isolation.
+  - I reviewed the report with Claude (chat) and rejected both. I diagnosed an engine correctness bug: a cash flow paid on or before settlement belongs to the seller, so the engine must exclude it, not reject the bond.
+  - I directed the fix: exclude such flows in every `DiscountDateMode`, leave the generator unchanged, add unit tests, and add a property that every valid bond prices.
+
+  A new jqwik property (`SettlementProperties`) reproduced the `SCHEDULED` overpricing within 6 tries on the old code. Its shrunk sample: a monthly bond whose Saturday 2018-02-03 coupon is paid Friday 2018-02-02 and settled that same Friday, which the old code credited to the buyer.
 - **Fix:** A flow reaches the buyer only if both its accrual end and its payment date are after settlement. Otherwise:
   - its coupon is dropped and subtracted from accrued interest, exactly as for an ex-coupon trade (`exCoupon` is reported `true`);
   - in `ACTUAL_PAYMENT` mode it has no payment offset.
@@ -267,6 +274,7 @@ Each entry has the same fields: **what was wrong / ambiguous**, **how it was dia
 
     Settlement is placed on payment dates, the day before them, the day before accrual ends, the day before maturity, or anywhere in between. Every such bond prices in both modes, and no flow paid on or before settlement carries any amount.
   - Claude Code's first version of the property's own generator was wrong. It allowed a settlement after the final accrual date but before a Following-adjusted redemption payment. That bond has already matured for a buyer settling then, so the engine correctly rejects it. The generator now bounds settlement by both dates.
+- **Commits:** the fix, the unit tests and `SettlementProperties` are in `1624a09`, which does not touch the stress generator. The documentation and the rerun are in `5311ddf`.
 - **Result:** the 100k stress run prices 100,000 of 100,000 with unchanged throughput (`docs/benchmarks.md`).
 
 
@@ -317,12 +325,14 @@ A row is flagged only when the aligned value and plain QuantLib differ by more t
 - **Measured:** `./mvnw clean package -DskipTests` takes 9.1 s. With `-Pui` and nothing cached, it takes 83 s: the pinned Node 24.23.0 download, then `npm ci` (22 s), then a 0.1 s Vite build. Even warm, `-Pui` adds 2.7 s. The brief's limit was about 30 s cold, so the UI is behind the `ui` Maven profile and the `UI=on` Docker build argument. `make run`, the default image and its CLI command are unchanged.
 - **Trap avoided in Docker:** the obvious plan was to run `-Pui` inside the existing Maven build stage. `frontend-maven-plugin` downloads the glibc build of Node, which cannot run on the musl-based Alpine Maven image. With `UI=on`, the Dockerfile builds the frontend in a pinned `node:24.23.0-alpine` stage and copies `dist/` into `src/main/resources/static/`. With the default `UI=off`, that stage is an empty `scratch` stage. BuildKit never builds the Node stage, so the default build pulls no Node image.
 - **Precision kept at the edge:** the form takes percentages, but the API takes fractions. Converting with JavaScript numbers would send values such as `0.07250000000000001`. `frontend/src/decimal.ts` moves the decimal point in the string instead, and rounds displayed values half-up as strings. The tooltip on each figure shows all 34 digits from the API.
+- **Later:** I removed the UI from the submission in commit `61dfb62`.
 
 ### C19. Flaws the headless-browser check caught in Claude Code's first UI build
 - **Overflowing input:** the Coupon input overflowed its half of the two-column row. A grid item's default `min-width: auto` let the input's intrinsic width win. Fixed with `min-width: 0` on the field and `width: 100%` on inputs.
 - **Confusing error text:** a 150% coupon showed the API's "must be in [0, 1]" beside a field labelled in percent. The message now says what was sent: "must be in [0, 1] (sent as 1.5)".
 - **Console noise:** the missing favicon caused a 404 on every load. The page now declares an empty inline icon.
 - **The check's own harness:** Claude Code's first headless script used triple-click to select inputs. That did not select the text, so the typed values were appended and the run looked like a failure. Claude Code switched to select-all, typed again and re-checked: price from yield, yield from price, the ProblemDetail field errors, the crosshair tooltip, the dark and light schemes, and a 420 px layout.
+- **Later:** I removed the UI from the submission in commit `61dfb62`.
 
 ## Fresh-clone check
 
@@ -351,5 +361,5 @@ A row is flagged only when the aligned value and plain QuantLib differ by more t
 
 ### C22. Smaller mismatches in what Claude Code generated
 - **README status codes:** the README listed an unknown convention under 422. The code and its endpoint tests return 400 `/problems/unknown-convention`, which is right for a request naming an unsupported value. I corrected the README.
-- **Pinning literals:** the Makefile tagged the default image `bond-pricing-engine:latest`, and `frontend/package.json` declared the Node engine as the range `>=22.12.0`. Neither changed what was installed, because Docker and Maven both pin Node 24.23.0. Both still broke the rule of no `latest` and no ranges. The image is now `bond-pricing-engine` and the engine is exactly `24.23.0`, in `package.json` and in the lockfile.
+- **Pinning literals:** the Makefile tagged the default image `bond-pricing-engine:latest`, and `frontend/package.json` declared the Node engine as the range `>=22.12.0`. Neither changed what was installed, because Docker and Maven both pin Node 24.23.0. Both still broke the rule of no `latest` and no ranges. The image is now `bond-pricing-engine` and the engine is exactly `24.23.0`, in `package.json` and in the lockfile. The frontend, and that engine pin with it, was later removed in commit `61dfb62`.
 - **Dead code:** six methods were never called: `BatchRun.sortedLatencies`, the two `PricingRequest` factories, `CachingScheduleProvider.maximumSize` and `invalidateAll`, and `RequestPricer.schedules`. I removed them.
