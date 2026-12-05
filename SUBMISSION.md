@@ -7,13 +7,12 @@
 
 ## 1. Problem Definition
 
-A bond pricer turns terms, settlement and a yield or price into prices, accrued interest and risk measures that counterparties must reproduce exactly: clean plus accrued equals dirty, price and yield invert, and each flow belongs to one party. A 1e-6 error per 100 on ₹500 crore is ₹50.
+A bond pricer turns terms, settlement and a yield or price into prices, accrued interest and risk measures that counterparties reproduce exactly: clean plus accrued equals dirty, price and yield invert, and each flow belongs to one party. A 1e-6 error per 100 on ₹500 crore is ₹50.
 
 ## 2. Solution Approach with use case
 
 1. An analyst posts bond terms (or the Indian preset), a settlement or trade date, and a yield or clean price.
 2. The engine validates, builds the schedule, and returns prices, accrued, yield, durations, convexity, DV01 and cash flows as decimal strings.
-3. The CLI prices files in parallel; a bad row fails alone.
 
 My trade-offs:
 - **BigDecimal over double:** exact to 34 digits; slower, yet 9,230 bonds/s in parallel.
@@ -22,13 +21,15 @@ My trade-offs:
 
 ## 3. User Interface Design
 
-A REST API (`POST /api/v1/price`, `/yield`, `/batch`; `GET /api/v1/conventions`; RFC 7807 errors; decimals as strings), a streaming CSV/JSON CLI, plus an opt-in React page (`make serve`): results, cash flows, price-yield curve, inline errors.
+I chose not to build a graphical UI. I provide two interfaces:
+- **REST API:** `POST /api/v1/price`, `/yield`, `/batch` (up to 10,000 items, per-item status), `GET /api/v1/conventions`; RFC 7807 ProblemDetail errors; decimals as strings.
+- **CLI batch runner:** `make run` streams CSV or JSON through the same pipeline into `out/results.csv` and `out/results.json`, isolating bad rows.
 
 ## 4. System Architecture & Technical Approach
 
 Dirty price `P = Σ CFₖ(1 + y/f)^(−tₖ)`, with `tₖ` in coupon periods over ICMA notional periods; 30/360 stubs count 30/360 days. Yield: Newton-Raphson with analytic derivative, bisection fallback in a shrinking bracket, to |Δy| ≤ 1e-20.
 
-The Indian preset follows SEBI circular CIR/IMD/DF-1/122/2016: 366-day basis for years containing 29 February, Following coupons without extra interest, Preceding redemption with accrual, 15-day record date.
+The Indian preset applies SEBI circular CIR/IMD/DF-1/122/2016: leap-year basis, holiday rules, 15-day record date.
 
 - **Data structures:** immutable records; sorted holiday sets; a bounded Caffeine cache keyed by schedule-defining terms; strategies for day counts, calendars and date rolling.
 - **Primitives:** a 34-digit `MathContext`; a core-sized thread pool with back-pressure; workers claim indices atomically into an `AtomicReferenceArray`, keeping input order without locks.
@@ -37,7 +38,7 @@ The Indian preset follows SEBI circular CIR/IMD/DF-1/122/2016: 366-day basis for
 
 jqwik invariants (10,000 tries; `PricingProperties` 1,000 unless `-Pstress`): clean plus accrued equals dirty; price-yield round trips; price falls as yield rises; positive convexity; analytic duration matches bump-and-reprice; par on coupon dates; monotonic payment dates; every valid bond prices in both discount modes; parallel and cached results equal sequential, uncached ones exactly.
 
-**Headline (B3):** at 10,000 tries, not 1,000, jqwik found a coupon paid after redemption; coupons are now capped at redemption.
+**Headline (B3):** 10,000 tries (not 1,000) exposed a coupon paid after redemption; coupons are now capped.
 
 Edge cases: stubs, end-of-month, leap years, ex-coupon (negative accrued), coupons rolled onto settlement (seller's), 30/360 day-31 rules, negative yields, unattainable prices.
 
@@ -62,7 +63,6 @@ At 10× load:
 
 ## 8. AI Assistance Audit Log
 
-Claude Code generated code, tests and drafts under my direction; Claude reviewed designs. `AI_AUDIT_LOG.md` lists every flaw. Two examples:
+AI tools: Claude Code (code, tests, drafts, under my direction) and Claude (chat, design and report review). `AI_AUDIT_LOG.md` lists every flaw; one example:
 
-- **C13.** Claude Code assumed payments never precede accrual, so coupons rolled onto settlement went to the buyer. Three stress-run failures exposed it; I ruled it an engine bug. Such flows now go to the seller, guarded by a jqwik property.
-- **C16.** Claude Code proposed a 0.1 bound for unexplained rows, loosening tolerance, and a grouping that hid seven failures. I rejected both for aligned references at unchanged tolerances.
+- **C13.** The 100k stress run rejected three bonds; Claude Code proposed changing the generator or keeping them as a failure-isolation demo. Reviewing it with Claude (chat), I diagnosed an engine bug: flows paid on or before settlement belong to the seller and must be excluded. I directed the fix in every discount mode, generator unchanged, with unit tests and a property that every valid bond prices (`1624a09`). Now 100,000/100,000 price (`5311ddf`).
