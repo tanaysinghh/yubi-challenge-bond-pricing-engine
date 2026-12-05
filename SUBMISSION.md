@@ -1,11 +1,11 @@
 # Submission Header: Problem 1 – High-Precision Bond Pricing Engine
 
 **Candidate Name:** Tanay Singh
-**Institution & Roll Identifier:** VIT Bhopal University | 23BCE11211
+**Institution & Roll Identifier:** Vellore Institute of Technology, Bhopal (VIT Bhopal University) | 23BCE11211
 **GitHub Repository Link:** https://github.com/tanaysinghh/yubi-challenge-bond-pricing-engine
 **Target Commit Hash:** 934695f0084f11100b67124eb48170fe92953f4b
 
-This hash is the code commit; the commit that follows it only records the hash here.
+This hash is the code commit; the commits that follow it only edit this header.
 
 ## 1. Problem Definition
 
