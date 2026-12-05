@@ -1,6 +1,6 @@
 # Benchmarks
 
-All figures were measured on 2026-12-04 at commit `c956d45` plus the bench profile. Run them yourself with `make bench`, or `./mvnw -B verify -Pbench`. Raw JMH output is written to `target/jmh-results.json`.
+All figures were measured on 2026-12-04 at commit `c956d45` plus the bench profile. To reproduce them, run `make bench` or `./mvnw -B verify -Pbench`. Raw JMH output is written to `target/jmh-results.json`.
 
 ## Environment
 
@@ -175,7 +175,7 @@ python -m venv .venv && .venv/bin/pip install -r tools/quantlib/requirements.txt
 | QuantLib | 1.44 (Python wheel), `FixedRateBond`, `BondFunctions` |
 | Bonds | 500, seed 20261206: every frequency; 30U/360, 30E/360, ACT/360, ACT/365F, ACT/ACT ICMA; short and long, first and last stubs; EOM; 5% zero-coupon; 1 month to 30 years; yields −1% to 30%; settlement uniform between issue and the last accrual date |
 | Shared conventions | Compounded at the coupon frequency, unadjusted dates on a weekends-only calendar, no ex-coupon period, compounding in the final period. The yield day counter is `ActualActual(ISMA)` for ACT bonds and the bond's own 30/360 variant for 30/360 bonds |
-| Yield from price | Our solver is given QuantLib's clean price and compared with QuantLib's `bondYield` at accuracy 1e-15 |
+| Yield from price | My solver is given QuantLib's clean price and compared with QuantLib's `bondYield` at accuracy 1e-15 |
 
 | Metric | Tolerance | 478 bonds compared directly (max / mean / worst) | 13 bonds, 30/360 whole periods (max / mean) | 9 bonds, ICMA notional periods (max / mean) |
 |---|---|---|---|---|
